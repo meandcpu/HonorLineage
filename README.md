@@ -59,7 +59,7 @@ See [NOTICE](NOTICE) for exact file-by-file attribution and modification notes.
 ---
 
 ## Quick Start
-1. Prepare your Honor 400 (temp root active, Host screen lock & auto-OTA disabled) and Linux PC — see [docs/INSTALL.md](docs/INSTALL.md).
+1. Prepare your Honor 400 (temp root active, Host screen lock & auto-OTA disabled) and a Linux build environment (native Linux, Windows via WSL2/VM, or macOS via Linux VM/Docker) — see [docs/INSTALL.md](docs/INSTALL.md).
 2. Download a LineageOS 23.2 ARM64 A/B **EXT4** GSI and place it at `gsi/system.raw`.
 3. Pull required Host files (read-only):
    ```bash

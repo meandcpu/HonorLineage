@@ -19,8 +19,15 @@ This guide is written step by step so even readers with minimal developer experi
 
 ---
 
-## 2. Linux PC Prerequisites
-You need a Linux machine (x86_64) with these tools installed:
+## 2. PC Prerequisites (Linux / Windows WSL2 / macOS VM)
+The build scripts expect an **x86_64 Linux** environment (`bash`, `debugfs`, `simg2img`, and the `linux-x86_64` Android NDK).
+
+> [!TIP]
+> You do **not** need a dedicated Linux PC:
+> - **Windows:** Run `./build.sh` inside **WSL2** (e.g., Ubuntu) or a Linux VM. For ADB pull/push, pass USB through with `usbipd-win` or run native Windows `adb.exe`.
+> - **macOS:** Run `./build.sh` inside an **x86_64 Linux VM** (e.g., **UTM**, **OrbStack**, or **Lima**) or **Docker** (`--platform linux/amd64` on Apple Silicon). You can still use native macOS `adb` for device pull/push.
+
+Install these tools inside your Linux environment:
 
 - **JDK 21** (`java`, `javac`, `keytool`)
 - **Android SDK** with:
