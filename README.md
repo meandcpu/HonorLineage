@@ -1,10 +1,11 @@
 # HonorLineage
 
-**LineageOS 23.2 (Android 16 EXT4 GSI)** running inside an isolated `unshare -m` + `pivot_root` container on the **Honor 400 (`DNY-NX9` / `HNDNYX`)** — **MagicOS 10 (`10.0.0.208`)**, **locked bootloader**, and **temporary root** ([DFRoot](https://github.com/diabl0w/DFRoot) + KernelSU Next), without modifying Host partitions or Host user data.
+**LineageOS 23.2 (Android 16 EXT4 GSI)** running inside an isolated `unshare -m` + `pivot_root` container on the **Honor 400 (`DNY-NX9` / `HNDNYX`)** — **MagicOS 10 (`10.0.0.208`)**, **locked bootloader**, and **temporary root** ([DFRoot](https://github.com/diabl0w/DFRoot) + [KernelSU Next](https://github.com/KernelSU-Next/KernelSU-Next)), without modifying Host partitions or Host user data.
 
 > [!IMPORTANT]
 > **About This Project & Disclaimer**
 > - **Built with AI assistance by a non-developer.** This repository exists to document the working approach and scripts behind a showcase video rather than leave people with nothing to inspect or reproduce.
+> - **Personal / experimental scope.** Everything in this repository — especially optional add-ons such as NyaZygisk, Shizuku-Next, Charge Control, and SUSFS — was built for personal use and experimentation. **No guarantee of functionality, compatibility, or security is provided**; it is shared purely as experimental and educational reference.
 > - **No active maintenance or support.** This is not a commercial project or a promise to support every Honor device, firmware version, or bug report. Issues and feature requests may not be answered. You are encouraged to **fork it and adapt it** to your needs!
 > - **Experimental & AS-IS.** Provided under the [GNU GPL v3.0](LICENSE) with **no warranty of any kind**. A full reboot resets temporary root and boots back into 100% stock MagicOS, but running low-level root/container scripts always carries risk — proceed at your own discretion.
 
@@ -13,12 +14,13 @@ This project stands on the shoulders of generous open-source work from the Andro
 
 **Core Foundation:**
 - **[DFRoot](https://github.com/diabl0w/DFRoot)** by **diabl0w** — temporary root on locked-bootloader devices, making this entire experiment possible.
+- **[KernelSU Next](https://github.com/KernelSU-Next/KernelSU-Next)** — kernel-based root management powering both Host temp root and Guest root isolation.
 - **[OneLineage](https://github.com/WeWaffles/OneLineage)** by **WeWaffles** — architectural inspiration for the `unshare -m` + `pivot_root` GSI container hot-switch concept *(no OneLineage code is redistributed here)*.
 - **[OneOS](https://github.com/fahadalijaved/OneOS)** by **fahadalijaved** and contributors (including **`vdcoolok`**, PR #152) — the Apache-2.0 smali Host-protection guards, `OneOSGuestLock`, `guest_fp_own_cleanup.py`, and the `guest_storage_guards.py` foundation adapted for Honor 400's isolated `hlinstld`.
-- **[LineageOS](https://lineageos.org/)** & **TrebleDroid** (Pierre-Hugues Husson and contributors) — the Android 16 GSI ecosystem.
+- **[LineageOS](https://lineageos.org/)** & **[TrebleDroid](https://github.com/TrebleDroid)** (Pierre-Hugues Husson and contributors) — the Android 16 GSI ecosystem.
 
 **Supporting & Optional Ecosystem Tools:**
-- **KernelSU Next** & **SUSFS** — root management and optional Guest-only kernel hiding.
+- **[SUSFS](https://gitlab.com/simonpunk/susfs4ksu)** — optional Guest-only kernel-level hiding.
 - **[NyaZygisk](https://github.com/HSSkyBoy/NyaZygisk)** (GPL-3.0) & **[Shizuku-Next](https://github.com/rushiranpise/Shizuku-Next)** (Apache-2.0) — supported via optional compatibility patchers only *(no upstream source or APKs redistributed)*.
 
 See [NOTICE](NOTICE) for exact file-by-file attribution and modification notes.
@@ -28,7 +30,7 @@ See [NOTICE](NOTICE) for exact file-by-file attribution and modification notes.
 ## Tested Baseline
 - **Device:** Honor 400 (`DNY-NX9` / `HNDNYX`, SM7550)
 - **Host OS:** MagicOS `10.0.0.208` (Android 16, API 36), locked bootloader
-- **Root method:** Temporary root via **[DFRoot](https://github.com/diabl0w/DFRoot)** + **KernelSU Next**
+- **Root method:** Temporary root via **[DFRoot](https://github.com/diabl0w/DFRoot)** + **[KernelSU Next](https://github.com/KernelSU-Next/KernelSU-Next)**
 - **Guest OS:** LineageOS 23.2 (Android 16, API 36) ARM64 A/B **EXT4** GSI
 
 > Other firmware versions or Honor models have **not** been tested. Binary/smali patches fail closed if expected signatures do not match.

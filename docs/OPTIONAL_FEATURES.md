@@ -1,5 +1,8 @@
 # Optional Features Guide
 
+> [!NOTE]
+> The add-ons documented below (including GApps/microG layering, Honor Camera, VoLTE/IMS, Charge Control, SUSFS, NyaZygisk, and Shizuku-Next) were built for personal use and experimentation. **No guarantee of functionality, compatibility, or security is provided** — they are shared purely as experimental reference.
+
 All optional features can be toggled interactively via `./build.sh` or by editing `config.env` (see `config.env.example`). Features that are also runtime toggles (`HL_GMS_MODE`, `HL_ENABLE_IMS`, `HL_ENABLE_HNCAMERA`, `HL_ENABLE_NFC`, `HL_ENABLE_SUSFS`) are read by `hl` from `/data/local/tmp/honorlineage/config.env` on both `hl up` and `hl reload`.
 
 ---
@@ -90,7 +93,7 @@ The provided patch (`patcher/nyazygisk_hl_guest_mode.patch`, targeting **NyaZygi
 1. Clone upstream **NyaZygisk** at the matching `v2.7.2` tag/commit (e.g. `d647123`).
 2. Set `HL_ENABLE_NYAZYGISK=1` and `NYAZYGISK_SRC=/path/to/NyaZygisk` in `config.env`, or apply the patch directly:
    ```bash
-   git -C /path/to/NyaZygisk apply /path/to/honorlineage-public/patcher/nyazygisk_hl_guest_mode.patch
+   git -C /path/to/NyaZygisk apply /path/to/HonorLineage/patcher/nyazygisk_hl_guest_mode.patch
    ```
 3. Cross-compile `zygiskd` for `aarch64-linux-android` using your NDK (16 KB page alignment, `--hash-style=both`) following NyaZygisk's build instructions.
 4. Copy the resulting binary to `out/zygiskd64_guest`.

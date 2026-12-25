@@ -14,7 +14,7 @@ This guide is written step by step so even readers with minimal developer experi
 4. **Developer Options:**
    - Enable **USB debugging**.
    - Enable **Allow ADB debugging in charge only mode** so ADB stays connected during Guest ↔ Host transitions without asking for USB mode.
-5. **Obtain temporary root:** Activate **[DFRoot](https://github.com/diabl0w/DFRoot)** + **KernelSU Next** temp root.
+5. **Obtain temporary root:** Activate **[DFRoot](https://github.com/diabl0w/DFRoot)** + **[KernelSU Next](https://github.com/KernelSU-Next/KernelSU-Next)** temp root.
 6. **Keep Host MagicOS vanilla:** Disable any KernelSU modules on Host MagicOS. Do not install system-modifying modules on the Host side. (Optionally install **Termux** on Host for convenient menu control.)
 
 ---
