@@ -33,7 +33,7 @@ See [NOTICE](NOTICE) for exact file-by-file attribution and modification notes.
 - **Root method:** Temporary root via **[DFRoot](https://github.com/diabl0w/DFRoot)** + **[KernelSU Next](https://github.com/KernelSU-Next/KernelSU-Next)**
 - **Guest OS:** LineageOS 23.2 (Android 16, API 36) ARM64 A/B **EXT4** GSI
 
-> Other firmware versions or Honor models have **not** been tested. Binary/smali patches fail closed if expected signatures do not match.
+> **Scope & Porting Potential:** Only the exact Honor 400 (`DNY-NX9`) + MagicOS `10.0.0.208` + LineageOS 23.2 combination above has been tested, and binary/smali patches fail closed if expected signatures do not match (no guarantees for anything else). That said, with enough effort this approach may potentially be adapted to **other Honor devices, firmware versions, or other Android 16 GSI ROMs** — a major reason for sharing this repository and its troubleshooting/porting notes is to give anyone who wants to try a concrete head start (see [docs/GSI_PORTING_GUIDE.md](docs/GSI_PORTING_GUIDE.md) and [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)).
 
 ---
 
