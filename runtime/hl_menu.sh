@@ -1,0 +1,170 @@
+#!/system/bin/sh
+# hl_menu.sh — Lightweight Termux control menu for HonorLineage (Guest <-> Host).
+set -u
+export PATH="/system/bin:/system/xbin"
+unset LD_PRELOAD LD_LIBRARY_PATH
+
+STAGE="${HL_STAGE:-/data/local/tmp/honorlineage}"
+RT="$STAGE/runtime"
+BACKUP="$STAGE/host_backup"
+
+# Ensure root
+if [ "$(id -u)" != "0" ]; then
+  exec /system/bin/su -c "nsenter -t 1 -m -- /system/bin/sh $RT/hl_menu.sh"
+fi
+
+# Ensure Host mount namespace so $STAGE/runtime is visible
+if [ ! -d "$RT" ]; then
+  exec nsenter -t 1 -m -- /system/bin/sh "$RT/hl_menu.sh"
+fi
+
+is_guest_active() {
+  [ -f "$BACKUP/session_active" ] || return 1
+  if [ -n "$(/system/bin/timeout 3 /system/bin/dumpsys --pid hlinstld 2>/dev/null | tr -dc '0-9')" ]; then
+    return 0
+  fi
+  local _ss _r1 _rs
+  _ss=$(pidof system_server 2>/dev/null | awk '{print $1}')
+  if [ -n "$_ss" ]; then
+    _r1=$(stat -Lc '%d:%i' /proc/1/root 2>/dev/null || true)
+    _rs=$(stat -Lc '%d:%i' "/proc/$_ss/root" 2>/dev/null || true)
+    if [ -n "$_r1" ] && [ -n "$_rs" ] && [ "$_r1" != "$_rs" ]; then
+      return 0
+    fi
+  fi
+  return 1
+}
+
+read_summary() {
+  local bat_cap="?" bat_raw="" bat_temp="?" susfs="off" susfs_hid=""
+  if [ -r /sys/class/power_supply/battery/capacity ]; then
+    bat_cap=$(cat /sys/class/power_supply/battery/capacity 2>/dev/null || echo "?")
+  fi
+  if [ -r /sys/class/power_supply/battery/temp ]; then
+    bat_raw=$(cat /sys/class/power_supply/battery/temp 2>/dev/null || echo "")
+    if [ -n "$bat_raw" ]; then
+      bat_temp="$((bat_raw / 10)).$((bat_raw % 10))°C"
+    fi
+  fi
+  if [ -e /proc/susfs_hide_mounts ]; then
+    susfs_hid=$(sed -n 's/.*hidden_by_identity=\([0-9]*\).*/\1/p' /proc/susfs_hide_mounts 2>/dev/null | head -n 1)
+    susfs="on(${susfs_hid:-0})"
+  fi
+  printf 'Battery: %s%% (%s) | SUSFS: %s\n' "$bat_cap" "$bat_temp" "$susfs"
+}
+
+confirm_action() {
+  local prompt="$1" ans=""
+  printf '%s [y/N]: ' "$prompt"
+  read -r ans || return 1
+  case "$ans" in
+    y|Y|yes|YES) return 0 ;;
+    *) echo "Cancelled."; return 1 ;;
+  esac
+}
+
+show_status_and_mods() {
+  echo ""
+  /system/bin/sh "$RT/hl" status
+  echo ""
+  /system/bin/sh "$RT/hl" mods
+  echo ""
+  printf 'Press Enter to continue...'
+  read -r _ || true
+}
+
+while true; do
+  clear 2>/dev/null || true
+  if is_guest_active; then
+    echo "========================================"
+    echo "  HonorLineage Control Menu"
+    echo "  Active OS: LineageOS 23.2 (Guest)"
+    echo "  $(read_summary)"
+    echo "========================================"
+    echo "  1) Reload Guest (~60-75s, keeps temp root & modules)"
+    echo "  2) Return to MagicOS (~15-20s, keeps temp root)"
+    echo "  3) Full Reboot (stock MagicOS, resets temp root)"
+    echo "  4) Status & Modules"
+    echo "  0) Exit"
+    echo "----------------------------------------"
+    printf 'Choice: '
+    read -r choice || exit 0
+    case "$choice" in
+      1)
+        if confirm_action "Reload Guest (LineageOS)?"; then
+          /system/bin/sh "$RT/hl" reload
+          echo "Screen will turn off and restart in a few seconds. Termux may close."
+          exit 0
+        fi
+        sleep 1
+        ;;
+      2)
+        if confirm_action "Return to MagicOS while keeping temp root?"; then
+          /system/bin/sh "$RT/hl" back
+          echo "Screen will turn off and return to MagicOS (~15-20s)."
+          exit 0
+        fi
+        sleep 1
+        ;;
+      3)
+        if confirm_action "Perform a FULL reboot? (Temp root will be reset!)"; then
+          /system/bin/sh "$RT/hl" reboot
+          echo "Rebooting into stock MagicOS."
+          exit 0
+        fi
+        sleep 1
+        ;;
+      4)
+        show_status_and_mods
+        ;;
+      0|q|Q)
+        exit 0
+        ;;
+      *)
+        echo "Invalid choice: $choice"
+        sleep 1
+        ;;
+    esac
+  else
+    echo "========================================"
+    echo "  HonorLineage Control Menu"
+    echo "  Active OS: MagicOS 10 (Host)"
+    echo "  $(read_summary)"
+    echo "========================================"
+    echo "  1) Switch to LineageOS (~30-45s)"
+    echo "  2) Status & Modules"
+    echo "  3) Full Reboot (stock MagicOS, resets temp root)"
+    echo "  0) Exit"
+    echo "----------------------------------------"
+    printf 'Choice: '
+    read -r choice || exit 0
+    case "$choice" in
+      1)
+        if confirm_action "Switch to LineageOS 23.2?"; then
+          /system/bin/sh "$RT/hl" up
+          echo "Screen will turn off and boot into LineageOS (~30-45s)."
+          exit 0
+        fi
+        sleep 1
+        ;;
+      2)
+        show_status_and_mods
+        ;;
+      3)
+        if confirm_action "Perform a FULL reboot? (Temp root will be reset!)"; then
+          /system/bin/sh "$RT/hl" reboot
+          echo "Rebooting into stock MagicOS."
+          exit 0
+        fi
+        sleep 1
+        ;;
+      0|q|Q)
+        exit 0
+        ;;
+      *)
+        echo "Invalid choice: $choice"
+        sleep 1
+        ;;
+    esac
+  fi
+done

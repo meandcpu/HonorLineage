@@ -1,0 +1,73 @@
+# honorlineage minimal SELinux policy additions for LineageOS 23.2 on Honor 400 (SELinux Enforcing)
+allow kernel shell_data_file file { read open getattr }
+allow domain tmpfs file { read open getattr map execute }
+allow system_server tmpfs dir { read open search getattr }
+allow system_server shell_data_file file { read open getattr map }
+allow nfc system_suspend binder { call transfer }
+allow system_suspend nfc binder { call transfer }
+allow keystore appdomain dir { search getattr }
+allow keystore appdomain file { read open getattr }
+allow keystore system_server dir { search getattr }
+allow keystore system_server file { read open getattr }
+allow hal_camera_default memtrackproxy_service service_manager { find }
+allow hal_audio_default data_cota_para_file dir { search }
+allow hal_camera_default data_cota_para_file dir { search }
+allow webview_zygote zygote_exec file { read open getattr map execute }
+allow app_zygote zygote_exec file { read open getattr map execute }
+allow system_server ksu process { signal }
+allow system_server idmap process { signal }
+allow system_server socket_device sock_file { write }
+allow webview_zygote socket_device sock_file { write }
+allow app_zygote socket_device sock_file { write }
+allow system_server ksu unix_stream_socket { connectto }
+allow webview_zygote ksu unix_stream_socket { connectto }
+allow app_zygote ksu unix_stream_socket { connectto }
+allow appdomain ksu binder { call transfer }
+allow ksu appdomain binder { call transfer }
+allow network_stack ksu binder { call transfer }
+allow ksu network_stack binder { call transfer }
+allow bluetooth ksu binder { call transfer }
+allow ksu bluetooth binder { call transfer }
+allow system_server default_android_service service_manager { add find }
+allow radio default_android_service service_manager { add find }
+allow network_stack default_android_service service_manager { add find }
+allow bluetooth default_android_service service_manager { add find }
+allow appdomain default_android_service service_manager { find }
+allow isolated_app_all default_android_service service_manager { find }
+allow isolated_app content_capture_service service_manager { find }
+allow network_stack sysfs_net dir { search read open getattr }
+allow network_stack sysfs_net file { read open getattr }
+allow network_stack sysfs_net lnk_file { read getattr }
+allow network_stack tether_denied_prop file { read open getattr map }
+allow hal_wifi_supplicant_default vendor_system_prop file { read open getattr map }
+allow vendor_location_xtra_daemon exported_bluetooth_prop file { read open getattr map }
+allow hal_audio_default ksu binder { call transfer }
+allow ksu hal_audio_default binder { call transfer }
+allow hal_audio_default ksu fd { use }
+allow ksu hal_audio_default fd { use }
+allow bluetooth ksu fd { use }
+allow ksu bluetooth fd { use }
+allow ksu bluetooth unix_stream_socket { connectto }
+allow hal_audio_default bluetooth binder { call transfer }
+allow bluetooth hal_audio_default binder { call transfer }
+allow hal_audio_default bluetooth fd { use }
+allow bluetooth hal_audio_default fd { use }
+allow zygote zygote_socket sock_file { read write getattr }
+allow system_server zygote_socket sock_file { read write getattr }
+allow system_server zygote unix_stream_socket { connectto }
+allow system_server ksu memfd_file { getattr read write map execute }
+allow system_server ksu fd { use }
+allow system_server su memfd_file { getattr read write map execute }
+allow system_server magisk memfd_file { getattr read write map execute }
+allow system_server system_server process { execmem }
+allow system_server system_server_tmpfs file { getattr read write map execute }
+allow system_server system_server memfd_file { getattr read write map execute }
+allow system_server tmpfs file { getattr read write map execute }
+allow system_suspend sysfs file { read open getattr }
+allow vendor_hal_perf_default sysfs_power dir { search read open getattr }
+allow vendor_hal_perf_default sysfs_power file { read open getattr }
+allow vendor_hal_perf_default vendor_sysfs_kgsl file { read write open getattr }
+# Allow system_server (HonorGuestFp) to toggle /sys/touchscreen/udfp_enable for race-free screen-off optical UDFPS
+allow system_server sysfs_touchscreen file { read write open getattr }
+# Allow system_server (HonorGuestFp) to mute/unmute /dev/fingerprint TP IRQ gate across screen-off UDFPS wake
+allow system_server dev_fingerprint chr_file { read write open ioctl getattr }

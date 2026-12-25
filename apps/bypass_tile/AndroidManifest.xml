@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="dev.honorlineage.bypasscharge"
+    android:versionCode="6"
+    android:versionName="2.4">
+
+    <uses-sdk
+        android:minSdkVersion="34"
+        android:targetSdkVersion="36" />
+
+    <application
+        android:allowBackup="false"
+        android:icon="@drawable/ic_charge_control"
+        android:label="Charge Control"
+        android:supportsRtl="true">
+
+        <service
+            android:name=".ChargeControlTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_charge_control"
+            android:label="Charging"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+                android:value="true" />
+        </service>
+
+        <activity
+            android:name=".ChargePanelActivity"
+            android:configChanges="uiMode|orientation|screenSize|screenLayout"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:noHistory="true"
+            android:showWhenLocked="true"
+            android:theme="@style/Theme.ChargePanel" />
+    </application>
+</manifest>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Cap SystemUI ScreenMediaRecorder to 60 fps: SM7550 1-pipe Venus encoder rejects 1264x2736 @ 90/120fps -->
+    <integer name="config_screenRecorderMaxFramerate">60</integer>
+    <!-- Honor 400 (DNY-NX9) 1264x2736 (458.65 x 460.23 dpi -> 25400 / 459.44 = 55.28 um/px) display pixel pitch for SystemUI UDFPS icon sizing -->
+    <item name="pixel_pitch" format="float" type="dimen">55.28</item>
+</resources>

@@ -1,0 +1,151 @@
+diff --git a/zygiskd/src/main.rs b/zygiskd/src/main.rs
+index 1b504bf..a481238 100644
+--- a/zygiskd/src/main.rs
++++ b/zygiskd/src/main.rs
+@@ -237,13 +237,20 @@ fn main_daemon_entry(tmp_path: Option<&str>) -> anyhow::Result<()> {
+     // across setns; the second leaves it silently pointing at the retired copy. Nothing
+     // here needs it: the module path is absolute.
+     std::env::set_current_dir("/").context("Failed to change to the root directory")?;
+-    // We must be in the root mount namespace to function correctly.
+-    mount::switch_mount_namespace(1)?;
++    // In Guest mode (HonorLineage), stay inside Guest's mount namespace and keep
++    // Host's global KernelSU kernel_umount untouched.
++    let guest_mode = std::env::var_os("HL_GUEST_MODE").is_some();
++    if !guest_mode {
++        // We must be in the root mount namespace to function correctly.
++        mount::switch_mount_namespace(1)?;
++    }
+     // Detect and globally set the root implementation.
+     root_impl::setup();
+     log::info!("Current root implementation: {:?}", root_impl::get());
+-    // NyaZygisk owns mount cleanup for app processes. Keep the root solution from
+-    // performing the same work independently before our namespace policy runs.
+-    root_impl::take_over_umount();
++    if !guest_mode {
++        // NyaZygisk owns mount cleanup for app processes. Keep the root solution from
++        // performing the same work independently before our namespace policy runs.
++        root_impl::take_over_umount();
++    }
+     zygiskd::main(tmp_path, self_exe)
+ }
+diff --git a/zygiskd/src/mount.rs b/zygiskd/src/mount.rs
+index 23490dc..181ef4d 100644
+--- a/zygiskd/src/mount.rs
++++ b/zygiskd/src/mount.rs
+@@ -434,11 +434,19 @@ fn fd_targets_conflict_with_mounts<'a>(
+ /// Unlike leaf app processes, child zygotes call `ForkCommon()` ->
+ /// `FileDescriptorTable::ReopenOrDetach()` on every future fork, so detaching a mount
+ /// backing an inherited open FD causes every child they fork to abort with `ENOENT`.
++fn ref_mount_pid() -> i32 {
++    if std::env::var_os("HL_GUEST_MODE").is_some() {
++        unsafe { libc::getpid() }
++    } else {
++        1
++    }
++}
++
+ pub fn process_has_conflicting_fd(pid: i32) -> bool {
+     if pid <= 0 {
+         return false;
+     }
+-    let init_loop_sources = match read_process_mount_entries(1) {
++    let init_loop_sources = match read_process_mount_entries(ref_mount_pid()) {
+         Ok(entries) => find_adb_loop_sources(&entries),
+         Err(e) => {
+             warn!(
+@@ -635,7 +643,7 @@ fn open_self_mountinfo() -> Option<OwnedFd> {
+ }
+ 
+ fn clean_current_namespace() {
+-    let init_loop_sources = match read_process_mount_entries(1) {
++    let init_loop_sources = match read_process_mount_entries(ref_mount_pid()) {
+         Ok(entries) => find_adb_loop_sources(&entries),
+         Err(err) => {
+             warn!("nsdaemon: failed to read init mountinfo: {}", err);
+diff --git a/zygiskd/src/zygiskd.rs b/zygiskd/src/zygiskd.rs
+index e4ea0c5..46e9216 100644
+--- a/zygiskd/src/zygiskd.rs
++++ b/zygiskd/src/zygiskd.rs
+@@ -393,7 +393,9 @@ fn handle_connection(mut stream: UnixStream, context: &Arc<AppContext>) -> Resul
+                 let _ = stream.set_write_timeout(Some(CACHE_MOUNT_NS_IO_TIMEOUT));
+                 // Re-assert unmount ownership before caching mount namespaces in case
+                 // late boot stages or manager settings re-enabled KernelSU kernel_umount.
+-                root_impl::take_over_umount();
++                if std::env::var_os("HL_GUEST_MODE").is_none() {
++                    root_impl::take_over_umount();
++                }
+                 let res = context.mount_manager.ensure_clean_namespace(pid);
+                 match res {
+                     Ok(clean_mounts) => {
+@@ -417,7 +419,12 @@ fn handle_connection(mut stream: UnixStream, context: &Arc<AppContext>) -> Resul
+                 return Ok(());
+             }
+             let value = constants::ZYGOTE_INJECTED;
+-            utils::unix_datagram_sendto(CONTROLLER_SOCKET.get().unwrap(), &value.to_le_bytes())?;
++            let res = utils::unix_datagram_sendto(CONTROLLER_SOCKET.get().unwrap(), &value.to_le_bytes());
++            if std::env::var_os("HL_GUEST_MODE").is_some() {
++                let _ = res;
++                return Ok(());
++            }
++            res?;
+         }
+         DaemonSocketAction::ZygoteRestart => {
+             if peer != Some(0) {
+@@ -427,7 +434,9 @@ fn handle_connection(mut stream: UnixStream, context: &Arc<AppContext>) -> Resul
+             }
+             let _refresh_guard = context.refresh_lock.lock().unwrap();
+             info!("Zygote restarted, dropping companions, resetting mount namespaces, and rescanning modules.");
+-            root_impl::take_over_umount();
++            if std::env::var_os("HL_GUEST_MODE").is_none() {
++                root_impl::take_over_umount();
++            }
+             context.mount_manager.reset();
+             // Drop the companions first and unconditionally: they served a framework that
+             // no longer exists, and leaving it to the snapshot swap would strand them if
+@@ -462,9 +471,16 @@ fn handle_connection(mut stream: UnixStream, context: &Arc<AppContext>) -> Resul
+                 warn!("SystemServerStarted: rejecting request from untrusted peer {:?}", peer);
+                 return Ok(());
+             }
+-            root_impl::take_over_umount();
++            if std::env::var_os("HL_GUEST_MODE").is_none() {
++                root_impl::take_over_umount();
++            }
+             let value = constants::SYSTEM_SERVER_STARTED;
+-            utils::unix_datagram_sendto(CONTROLLER_SOCKET.get().unwrap(), &value.to_le_bytes())?;
++            let res = utils::unix_datagram_sendto(CONTROLLER_SOCKET.get().unwrap(), &value.to_le_bytes());
++            if std::env::var_os("HL_GUEST_MODE").is_some() {
++                let _ = res;
++                return Ok(());
++            }
++            res?;
+         }
+         DaemonSocketAction::RefreshModules => {
+             if peer != Some(0) {
+@@ -604,7 +620,11 @@ fn initialize_globals(tmp_path: Option<&str>, self_exe: PathBuf) -> Result<()> {
+ 
+     let work_dir = TMP_PATH.get().unwrap();
+     sweep_stale_tmp_artifacts_in(Path::new(work_dir), Path::new(constants::PATH_MODULES_DIR));
+-    let boot_salt = utils::read_boot_salt(work_dir);
++    let boot_salt = if std::env::var_os("HL_GUEST_MODE").is_some() {
++        utils::ensure_boot_salt(work_dir)
++    } else {
++        utils::read_boot_salt(work_dir)
++    };
+     CONTROLLER_SOCKET
+         .set(utils::monitor_socket_name_with_salt(work_dir, &boot_salt))
+         .unwrap();
+@@ -702,8 +722,12 @@ fn send_startup_info(modules: &[Module]) -> Result<()> {
+     msg.extend_from_slice(&(info.len() as u32 + 1).to_le_bytes());
+     msg.extend_from_slice(info.as_bytes());
+     msg.push(0); // Null terminator
+-    utils::unix_datagram_sendto(CONTROLLER_SOCKET.get().unwrap(), &msg)
+-        .context("Failed to send startup info to controller")
++    let res = utils::unix_datagram_sendto(CONTROLLER_SOCKET.get().unwrap(), &msg);
++    if std::env::var_os("HL_GUEST_MODE").is_some() {
++        let _ = res;
++        return Ok(());
++    }
++    res.context("Failed to send startup info to controller")
+ }
+ 
+ /// Returns the compile-time Android ABI for this daemon binary (immune to property spoofing).

@@ -1,0 +1,5 @@
+# Honor 400 (DNY-NX9) fail-closed IInstalld table: 0 active methods.
+# Intentionally empty so OneOSInstalldCodes refuses every RPC to host installd
+# with RemoteException, guaranteeing host /data/user/0, /data/user_de/0, and
+# /data/misc/profiles are NEVER touched by the guest container.
+# Guest app directories are managed strictly inside the container by ensure_app_storage.sh.

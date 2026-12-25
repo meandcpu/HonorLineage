@@ -1,0 +1,8 @@
+# Honor 400 (DNY-NX9) thp.ko input_mt_wrapper (vendor=0x2888, product=0x2000)
+# Hardware double-tap emits KEY_F1 (scancode 59) while single-tap (251) stays unmapped.
+# Scancode 705 (AOD_FINGER_DOWN) is intentionally left unmapped so HonorGuestFp.onAcquired(6, 1105)
+# disarms /sys/touchscreen/udfp_enable BEFORE waking the display, avoiding thp.ko's fake fingerup race.
+key 59    WAKEUP
+key 114   VOLUME_DOWN
+key 115   VOLUME_UP
+key 116   POWER

@@ -1,0 +1,90 @@
+HonorLineage — Third-Party Notices & Attribution
+==================================================
+
+HonorLineage's own code and documentation are licensed under the GNU General
+Public License v3.0 (see LICENSE), except for the third-party components noted
+below, which retain their respective licenses and copyright notices.
+
+-------------------------------------------------------------------------------
+1. OneOS Safety Guards & Guest Local Lock (Apache License 2.0)
+-------------------------------------------------------------------------------
+Source:   https://github.com/fahadalijaved/OneOS
+License:  Apache License, Version 2.0 (see LICENSES/Apache-2.0.txt)
+Copyright 2026 The OneOS Authors
+
+The following files under patcher/guards/ are derived from OneOS:
+  - guest_app_id_offset.py
+  - guest_no_apex_installs.py
+  - guest_no_biometric_cleanup.py
+  - guest_no_biometric_remove.py
+  - guest_no_gatekeeper.py
+  - guest_no_new_users.py
+  - guest_no_sysrq_crash.py
+  - guest_no_update_engine.py
+  - guest_no_vold_keys.py
+  - guest_no_wipe_secrets.py
+  - guest_own_idmap.py
+  - guest_own_vold.py
+  - guest_pdb_init_survives.py
+  - guest_pdb_readonly.py
+  - guest_power_guards.py
+  - guest_local_lock.py (contributed to OneOS by vdcoolok, PR #152)
+  - OneOSGuestLock.java (contributed to OneOS by vdcoolok, PR #152)
+  - guest_fp_own_cleanup.py
+  - ../honor_storage_guards.py (adapted from OneOS's guest_storage_guards.py)
+
+Modifications made by HonorLineage:
+  - Updated patcher/guards/guest_local_lock.py to fall back to
+    LockPatternUtils.invalidateCredentialTypeCache()V when
+    LockSettingsService.invalidateCredentialTypeCaches(I)V is absent on
+    Android 16 / LineageOS 23.2.
+  - Adapted patcher/honor_storage_guards.py from OneOS's guest_storage_guards.py
+    to permit per-app Installer.smali calls strictly to the isolated Guest
+    hlinstld daemon inside pivot_root.
+  - HonorLineage's session orchestration scripts (runtime/*), native helpers
+    (native/*), and Honor-specific patchers (honor_guest_fp.py,
+    HonorGuestFp.java) were written independently for the Honor 400 (DNY-NX9)
+    and do not redistribute OneLineage scripts.
+
+Architectural Inspiration — OneLineage:
+  HonorLineage is inspired by the container hot-switch concept pioneered by
+  OneLineage (https://github.com/WeWaffles/OneLineage) by WeWaffles. No
+  OneLineage source code is included or redistributed in this repository.
+
+-------------------------------------------------------------------------------
+2. NyaZygisk Patch (GNU GPL v3.0 — patch only, upstream not redistributed)
+-------------------------------------------------------------------------------
+Source:   https://github.com/HSSkyBoy/NyaZygisk
+License:  GNU General Public License v3.0 (GPL-3.0)
+
+patcher/nyazygisk_hl_guest_mode.patch is an optional compatibility patch for
+upstream NyaZygisk v2.7.2. Upstream NyaZygisk source code and compiled binaries
+are NOT included in this repository.
+
+-------------------------------------------------------------------------------
+3. Shizuku-Next Patcher (Apache License 2.0 — patcher only, APK not included)
+-------------------------------------------------------------------------------
+Source:   https://github.com/rushiranpise/Shizuku-Next
+License:  Apache License, Version 2.0 (see LICENSES/Apache-2.0.txt)
+
+scripts/patch_shizuku_guest.py is a standalone binary pattern patcher intended
+to be run locally on a user-supplied Shizuku-Next APK. Upstream Shizuku-Next
+source code and APKs are NOT included in this repository.
+
+-------------------------------------------------------------------------------
+4. Configuration XML Headers (AOSP / Linux Foundation / Qualcomm)
+-------------------------------------------------------------------------------
+The following files retain their original copyright and license headers:
+  - overlay_honor400/audio_effects_honor400.xml (BSD-3-Clause, The Linux Foundation)
+  - overlay_honor400/audio_policy_configuration_honor400.xml (Apache-2.0 / BSD-3-Clause, AOSP, The Linux Foundation, Qualcomm Innovation Center)
+  - overlay_honor400/res/xml/power_profile.xml (Apache-2.0, AOSP)
+
+-------------------------------------------------------------------------------
+Trademarks
+-------------------------------------------------------------------------------
+Honor and MagicOS are trademarks of Honor Device Co., Ltd.
+LineageOS is a trademark of the LineageOS Project.
+Android is a trademark of Google LLC.
+Qualcomm is a trademark of Qualcomm Incorporated.
+HonorLineage is an independent experimental project and is not affiliated with
+or endorsed by any of these organizations.

@@ -1,0 +1,169 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<displayConfiguration>
+    <name>Honor 400 Built-in Display</name>
+    <screenBrightnessDefault>0.12</screenBrightnessDefault>
+
+    <!-- Fallback base map matching exact Honor 400 DBVNIT calibration (DBV / 4095) -->
+    <screenBrightnessMap interpolation="linear">
+        <point>
+            <value>0.000733</value>
+            <nits>2.0</nits>
+        </point>
+        <point>
+            <value>0.045665</value>
+            <nits>5.0</nits>
+        </point>
+        <point>
+            <value>0.076435</value>
+            <nits>10.0</nits>
+        </point>
+        <point>
+            <value>0.147497</value>
+            <nits>30.0</nits>
+        </point>
+        <point>
+            <value>0.261538</value>
+            <nits>87.0</nits>
+        </point>
+        <point>
+            <value>0.269109</value>
+            <nits>90.0</nits>
+        </point>
+        <point>
+            <value>0.579243</value>
+            <nits>380.0</nits>
+        </point>
+        <point>
+            <value>0.780000</value>
+            <nits>675.0</nits>
+        </point>
+        <point>
+            <value>0.858364</value>
+            <nits>800.0</nits>
+        </point>
+        <point>
+            <value>0.976801</value>
+            <nits>1200.0</nits>
+        </point>
+        <point>
+            <value>1.000000</value>
+            <nits>1250.0</nits>
+        </point>
+    </screenBrightnessMap>
+
+    <!-- Nonlinear hardware OLED mapping via EvenDimmerBrightnessData:
+         transitionPoint=0.0 keeps software RBC dimming off while providing the exact
+         3-tuple (nits, backlight, brightness) spline so brightness is linear in nits
+         (eliminating the dead left 20-25% double-gamma zone on the slider). -->
+    <evenDimmer enabled="true">
+        <transitionPoint>0.0</transitionPoint>
+        <brightnessMapping>
+            <brightnessPoint>
+                <nits>2.0</nits>
+                <backlight>0.000733</backlight>
+                <brightness>0.0</brightness>
+            </brightnessPoint>
+            <brightnessPoint>
+                <nits>5.0</nits>
+                <backlight>0.045665</backlight>
+                <brightness>0.002404</brightness>
+            </brightnessPoint>
+            <brightnessPoint>
+                <nits>10.0</nits>
+                <backlight>0.076435</backlight>
+                <brightness>0.006410</brightness>
+            </brightnessPoint>
+            <brightnessPoint>
+                <nits>30.0</nits>
+                <backlight>0.147497</backlight>
+                <brightness>0.022436</brightness>
+            </brightnessPoint>
+            <brightnessPoint>
+                <nits>87.0</nits>
+                <backlight>0.261538</backlight>
+                <brightness>0.068109</brightness>
+            </brightnessPoint>
+            <brightnessPoint>
+                <nits>90.0</nits>
+                <backlight>0.269109</backlight>
+                <brightness>0.070513</brightness>
+            </brightnessPoint>
+            <brightnessPoint>
+                <nits>380.0</nits>
+                <backlight>0.579243</backlight>
+                <brightness>0.302885</brightness>
+            </brightnessPoint>
+            <brightnessPoint>
+                <nits>675.0</nits>
+                <backlight>0.780000</backlight>
+                <brightness>0.539263</brightness>
+            </brightnessPoint>
+            <brightnessPoint>
+                <nits>800.0</nits>
+                <backlight>0.858364</backlight>
+                <brightness>0.639423</brightness>
+            </brightnessPoint>
+            <brightnessPoint>
+                <nits>1200.0</nits>
+                <backlight>0.976801</backlight>
+                <brightness>0.959936</brightness>
+            </brightnessPoint>
+            <brightnessPoint>
+                <nits>1250.0</nits>
+                <backlight>1.000000</backlight>
+                <brightness>1.000000</brightness>
+            </brightnessPoint>
+        </brightnessMapping>
+        <luxToMinimumNitsMap>
+            <point>
+                <value>0</value>
+                <nits>2.0</nits>
+            </point>
+            <point>
+                <value>10000</value>
+                <nits>2.0</nits>
+            </point>
+        </luxToMinimumNitsMap>
+    </evenDimmer>
+
+    <!-- Responsive ambient light averaging, debounce & hysteresis for tsl2510 -->
+    <ambientLightHorizonLong>4000</ambientLightHorizonLong>
+    <ambientLightHorizonShort>1500</ambientLightHorizonShort>
+    <autoBrightness enabled="true">
+        <brighteningLightDebounceMillis>800</brighteningLightDebounceMillis>
+        <darkeningLightDebounceMillis>2000</darkeningLightDebounceMillis>
+    </autoBrightness>
+    <ambientBrightnessChangeThresholds>
+        <brighteningThresholds>
+            <minimum>2</minimum>
+            <brightnessThresholdPoints>
+                <brightnessThresholdPoint>
+                    <threshold>0</threshold>
+                    <percentage>10</percentage>
+                </brightnessThresholdPoint>
+            </brightnessThresholdPoints>
+        </brighteningThresholds>
+        <darkeningThresholds>
+            <minimum>2</minimum>
+            <brightnessThresholdPoints>
+                <brightnessThresholdPoint>
+                    <threshold>0</threshold>
+                    <percentage>15</percentage>
+                </brightnessThresholdPoint>
+            </brightnessThresholdPoints>
+        </darkeningThresholds>
+    </ambientBrightnessChangeThresholds>
+
+    <!-- Cap normal manual slider at DBV 3194 (~675 nits, backlight=0.78 -> brightness=0.539263).
+         Higher DBV (3195..4095, up to 1250 nits) is strictly reserved for direct sunlight HBM. -->
+    <highBrightnessMode enabled="true">
+        <transitionPoint>0.78</transitionPoint>
+        <minimumLux>15000</minimumLux>
+        <timing>
+            <timeWindowSecs>1800</timeWindowSecs>
+            <timeMaxSecs>300</timeMaxSecs>
+            <timeMinSecs>60</timeMinSecs>
+        </timing>
+        <allowInLowPowerMode>false</allowInLowPowerMode>
+    </highBrightnessMode>
+</displayConfiguration>

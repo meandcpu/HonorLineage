@@ -1,0 +1,24 @@
+# Large binaries, GSI images, host dumps, APKs, logs, and local config stay untracked
+gsi/
+work/
+gapps/
+microg/
+host_dump/
+refs/
+logs/
+tools/
+out/
+config.env
+patcher/guards/*.smali
+
+**/__pycache__/
+*.pyc
+*.apk
+*.jar
+*.img
+*.raw
+*.log
+*.zip
+*.tar
+*.jks
+*.idsig

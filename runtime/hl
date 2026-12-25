@@ -1,0 +1,467 @@
+#!/system/bin/sh
+# hl — Single-word HonorLineage controller (MagicOS 10 <-> LineageOS 23.2).
+set -u
+export PATH="/system/bin:/system/xbin"
+unset LD_PRELOAD LD_LIBRARY_PATH
+
+STAGE="${HL_STAGE:-/data/local/tmp/honorlineage}"
+RT="$STAGE/runtime"
+BACKUP="$STAGE/host_backup"
+
+# Load optional device config.env without overriding explicit caller env vars
+_ov_gms="${HL_GMS_MODE-__UNSET__}"
+_ov_ims="${HL_ENABLE_IMS-__UNSET__}"
+_ov_cam="${HL_ENABLE_HNCAMERA-__UNSET__}"
+_ov_nfc="${HL_ENABLE_NFC-__UNSET__}"
+_ov_susfs="${HL_ENABLE_SUSFS-__UNSET__}"
+if [ -f "$STAGE/config.env" ]; then
+  # shellcheck disable=SC1090
+  . "$STAGE/config.env"
+fi
+[ "$_ov_gms" != "__UNSET__" ] && HL_GMS_MODE="$_ov_gms"
+[ "$_ov_ims" != "__UNSET__" ] && HL_ENABLE_IMS="$_ov_ims"
+[ "$_ov_cam" != "__UNSET__" ] && HL_ENABLE_HNCAMERA="$_ov_cam"
+[ "$_ov_nfc" != "__UNSET__" ] && HL_ENABLE_NFC="$_ov_nfc"
+[ "$_ov_susfs" != "__UNSET__" ] && HL_ENABLE_SUSFS="$_ov_susfs"
+unset _ov_gms _ov_ims _ov_cam _ov_nfc _ov_susfs
+
+escape_cgroup() {
+  echo $$ > /sys/fs/cgroup/cgroup.procs 2>/dev/null || echo $$ > /dev/cpuset/cgroup.procs 2>/dev/null || true
+}
+
+ensure_root() {
+  if [ "$(id -u)" != "0" ]; then
+    echo "hl: root required (run via: adb shell su -c 'hl $*')" >&2
+    exit 1
+  fi
+}
+
+is_guest_active() {
+  [ -f "$BACKUP/session_active" ] || return 1
+  if [ -n "$(/system/bin/timeout 3 /system/bin/dumpsys --pid hlinstld 2>/dev/null | tr -dc '0-9')" ]; then
+    return 0
+  fi
+  local _ss _r1 _rs
+  _ss=$(pidof system_server 2>/dev/null | awk '{print $1}')
+  if [ -n "$_ss" ]; then
+    _r1=$(stat -Lc '%d:%i' /proc/1/root 2>/dev/null || true)
+    _rs=$(stat -Lc '%d:%i' "/proc/$_ss/root" 2>/dev/null || true)
+    if [ -n "$_r1" ] && [ -n "$_rs" ] && [ "$_r1" != "$_rs" ]; then
+      return 0
+    fi
+  fi
+  return 1
+}
+
+is_same_boot_session() {
+  [ -f "$BACKUP/session_active" ] || return 1
+  local _cb _ob
+  _cb=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo "")
+  _ob=$(cat "$BACKUP/boot_id" 2>/dev/null || echo "")
+  [ -n "$_cb" ] && [ "$_cb" = "$_ob" ]
+}
+
+cmd_up() {
+  ensure_root
+  escape_cgroup
+  if is_guest_active; then
+    echo "hl: already running LineageOS 23.2 (use 'hl status' or 'hl back')"
+    exit 0
+  fi
+  rm -f "$STAGE/guest_boot.log" "$STAGE/data/installd.log" "$STAGE/data/artd.log" 2>/dev/null || true
+  setsid nsenter -t 1 -m -- /system/bin/sh -c '
+    trap "" HUP TERM
+    echo $$ > /sys/fs/cgroup/cgroup.procs 2>/dev/null || echo $$ > /dev/cpuset/cgroup.procs 2>/dev/null || true
+    env -i \
+      PATH=/system/bin:/system/xbin \
+      HOME=/ \
+      TMPDIR=/data/local/tmp \
+      ANDROID_BOOTLOGO=1 \
+      ANDROID_ROOT=/system \
+      ANDROID_ASSETS=/system/app \
+      ANDROID_DATA=/data \
+      ANDROID_STORAGE=/storage \
+      ANDROID_ART_ROOT=/apex/com.android.art \
+      ANDROID_I18N_ROOT=/apex/com.android.i18n \
+      ANDROID_TZDATA_ROOT=/apex/com.android.tzdata \
+      EXTERNAL_STORAGE=/sdcard \
+      ASEC_MOUNTPOINT=/mnt/asec \
+      HL_GMS_MODE="'"${HL_GMS_MODE:-gapps}"'" HL_ENABLE_IMS="'"${HL_ENABLE_IMS:-1}"'" HL_ENABLE_HNCAMERA="'"${HL_ENABLE_HNCAMERA:-1}"'" HL_ENABLE_NFC="'"${HL_ENABLE_NFC:-1}"'" HL_ENABLE_SUSFS="'"${HL_ENABLE_SUSFS:-1}"'" \
+      /system/bin/sh "'"$RT"'/switch.sh" >"'"$STAGE"'/hl_switch.log" 2>&1
+  ' </dev/null >/dev/null 2>&1 &
+  echo "hl: switching to LineageOS 23.2 in background (~25-35s). Log: $STAGE/hl_switch.log"
+}
+
+cmd_back() {
+  ensure_root
+  escape_cgroup
+  if ! is_guest_active && ! is_same_boot_session; then
+    echo "hl: already running MagicOS 10 (host)"
+    exit 0
+  fi
+  setsid nsenter -t 1 -m -- /system/bin/sh -c '
+    trap "" HUP TERM
+    echo $$ > /sys/fs/cgroup/cgroup.procs 2>/dev/null || echo $$ > /dev/cpuset/cgroup.procs 2>/dev/null || true
+    HL_RETURN_INPLACE=1 /system/bin/sh "'"$RT"'/return.sh" >"'"$STAGE"'/hl_return.log" 2>&1
+  ' </dev/null >/dev/null 2>&1 &
+  echo "hl: returning in-place to MagicOS 10 (~15-20s, temp root preserved). Log: $STAGE/hl_return.log"
+}
+
+cmd_reboot() {
+  ensure_root
+  escape_cgroup
+  if ! is_guest_active; then
+    echo "hl: performing clean reboot to stock MagicOS 10."
+    sync
+    setprop sys.powerctl reboot,userrequested 2>/dev/null || reboot
+    exit 0
+  fi
+  setsid nsenter -t 1 -m -- /system/bin/sh -c '
+    trap "" HUP TERM
+    echo $$ > /sys/fs/cgroup/cgroup.procs 2>/dev/null || echo $$ > /dev/cpuset/cgroup.procs 2>/dev/null || true
+    HL_RETURN_INPLACE=0 /system/bin/sh "'"$RT"'/return.sh" >"'"$STAGE"'/hl_return.log" 2>&1
+  ' </dev/null >/dev/null 2>&1 &
+  echo "hl: performing clean reboot back to stock MagicOS 10. Log: $STAGE/hl_return.log"
+}
+
+cmd_status() {
+  ensure_root
+  local gp ss hlinst artd_pid os_name nfc_state bat_lvl bat_raw_temp bat_temp links susfs_state susfs_hid
+  ss=$(pidof system_server 2>/dev/null || true)
+  gp=$(printf '%s\n' "$ss" | awk '{print $1}')
+  hlinst=$(timeout 5 dumpsys --pid hlinstld 2>/dev/null | tr -dc '0-9')
+  artd_pid=$(pidof artd 2>/dev/null || true)
+  if [ -n "$hlinst" ] || is_same_boot_session; then
+    os_name="LineageOS 23.2 (guest)"
+  else
+    os_name="MagicOS 10 (host)"
+  fi
+  if [ -n "$gp" ] && [ -n "$hlinst" ]; then
+    nfc_state=$(timeout 5 nsenter -t "$gp" -m -- dumpsys nfc 2>/dev/null | sed -n 's/.*mState=\([^ ]*\).*/\1/p' | head -n 1)
+    bat_lvl=$(timeout 5 nsenter -t "$gp" -m -- dumpsys battery 2>/dev/null | awk '/level:/{print $2; exit}')
+    bat_raw_temp=$(timeout 5 nsenter -t "$gp" -m -- dumpsys battery 2>/dev/null | awk '/temperature:/{print $2; exit}')
+  else
+    nfc_state=$(timeout 5 dumpsys nfc 2>/dev/null | sed -n 's/.*mState=\([^ ]*\).*/\1/p' | head -n 1)
+    bat_lvl=$(timeout 5 dumpsys battery 2>/dev/null | awk '/level:/{print $2; exit}')
+    bat_raw_temp=$(timeout 5 dumpsys battery 2>/dev/null | awk '/temperature:/{print $2; exit}')
+  fi
+  if [ -n "$bat_raw_temp" ]; then
+    bat_temp=$((bat_raw_temp / 10)).$((bat_raw_temp % 10))"°C"
+  else
+    bat_temp="?"
+  fi
+  links=$(ip -br link 2>/dev/null | awk '/^(wlan0|rmnet_data0)/{printf "%s=%s ", $1, $3}')
+  susfs_state="off"
+  if [ -e /proc/susfs_hide_mounts ]; then
+    susfs_hid=$(sed -n 's/.*hidden_by_identity=\([0-9]*\).*/\1/p' /proc/susfs_hide_mounts 2>/dev/null | head -n 1)
+    susfs_state="on(${susfs_hid:-0})"
+  fi
+  echo "OS: $os_name | sys_server=${gp:-none} | hlinstld=${hlinst:-none} | artd=${artd_pid:-idle} | nfc=${nfc_state:-none} | susfs=${susfs_state}"
+  echo "Battery: ${bat_lvl:-?}% (${bat_temp}) | Links: ${links:-none}"
+}
+
+cmd_logs() {
+  ensure_root
+  for f in "$STAGE/guest_boot.log" "$STAGE/switch.log" "$STAGE/return.log"; do
+    echo "=== $f ==="
+    if [ -f "$f" ]; then
+      tail -n 12 "$f"
+    else
+      echo "(missing)"
+    fi
+  done
+}
+
+cmd_mods() {
+  ensure_root
+  local mdir="$STAGE/data/adb/modules" id tag
+  echo "=== Guest Modules ($mdir) ==="
+  if [ ! -d "$mdir" ]; then
+    echo "(not provisioned yet)"
+    return 0
+  fi
+  for d in "$mdir"/*; do
+    [ -d "$d" ] || continue
+    id=$(basename "$d")
+    if [ "$id" = "hl_metamodule" ]; then
+      tag="META"
+    elif [ -f "$d/remove" ]; then
+      tag="REMOVE"
+    elif [ -f "$d/disable" ]; then
+      tag="OFF"
+    else
+      tag="ON"
+    fi
+    echo "[$tag] $id"
+  done
+}
+
+cmd_reload() {
+  ensure_root
+  escape_cgroup
+  if ! is_guest_active; then
+    echo "hl: Guest not active; running 'hl up' instead."
+    cmd_up
+    return 0
+  fi
+  setsid nsenter -t 1 -m -- /system/bin/sh -c '
+    trap "" HUP TERM
+    echo $$ > /sys/fs/cgroup/cgroup.procs 2>/dev/null || echo $$ > /dev/cpuset/cgroup.procs 2>/dev/null || true
+    env -i \
+      PATH=/system/bin:/system/xbin \
+      HOME=/ \
+      TMPDIR=/data/local/tmp \
+      ANDROID_BOOTLOGO=1 \
+      ANDROID_ROOT=/system \
+      ANDROID_ASSETS=/system/app \
+      ANDROID_DATA=/data \
+      ANDROID_STORAGE=/storage \
+      ANDROID_ART_ROOT=/apex/com.android.art \
+      ANDROID_I18N_ROOT=/apex/com.android.i18n \
+      ANDROID_TZDATA_ROOT=/apex/com.android.tzdata \
+      EXTERNAL_STORAGE=/sdcard \
+      ASEC_MOUNTPOINT=/mnt/asec \
+      HL_GUEST_ONLY=1 /system/bin/sh "'"$RT"'/return.sh" >"'"$STAGE"'/hl_return.log" 2>&1 &&
+    env -i \
+      PATH=/system/bin:/system/xbin \
+      HOME=/ \
+      TMPDIR=/data/local/tmp \
+      ANDROID_BOOTLOGO=1 \
+      ANDROID_ROOT=/system \
+      ANDROID_ASSETS=/system/app \
+      ANDROID_DATA=/data \
+      ANDROID_STORAGE=/storage \
+      ANDROID_ART_ROOT=/apex/com.android.art \
+      ANDROID_I18N_ROOT=/apex/com.android.i18n \
+      ANDROID_TZDATA_ROOT=/apex/com.android.tzdata \
+      EXTERNAL_STORAGE=/sdcard \
+      ASEC_MOUNTPOINT=/mnt/asec \
+      HL_FROM_RELOAD=1 HL_GMS_MODE="'"${HL_GMS_MODE:-gapps}"'" HL_ENABLE_IMS="'"${HL_ENABLE_IMS:-1}"'" HL_ENABLE_HNCAMERA="'"${HL_ENABLE_HNCAMERA:-1}"'" HL_ENABLE_NFC="'"${HL_ENABLE_NFC:-1}"'" HL_ENABLE_SUSFS="'"${HL_ENABLE_SUSFS:-1}"'" \
+      /system/bin/sh "'"$RT"'/switch.sh" >"'"$STAGE"'/hl_switch.log" 2>&1
+  ' </dev/null >/dev/null 2>&1 &
+  echo "hl: direct Guest-to-Guest reload started (keeps MagicOS down & SUSFS loaded, ~60-75s). Logs: $STAGE/hl_return.log & $STAGE/hl_switch.log"
+}
+
+cmd_power() {
+  ensure_root
+  local gp hlinst freqs temps restarting susp wups freezer doze
+  gp=$(pidof system_server 2>/dev/null | awk '{print $1}')
+  hlinst=$(timeout 5 dumpsys --pid hlinstld 2>/dev/null | tr -dc '0-9')
+  echo "=== CPU ==="
+  top -b -n 1 2>/dev/null | grep -E "800%cpu|[0-9]+%cpu" | head -n 1
+  ps -A -o PID,USER,TIME,ARGS 2>/dev/null | sort -k3 -r | head -n 4
+  echo "=== FREQ & THERMALS ==="
+  freqs=""
+  for c in 0 4 7; do
+    freqs="$freqs cpu${c}=$(cat /sys/devices/system/cpu/cpu${c}/cpufreq/scaling_cur_freq 2>/dev/null || echo ?)"
+  done
+  echo "$freqs"
+  if [ -n "$gp" ] && [ -n "$hlinst" ]; then
+    timeout 5 nsenter -t "$gp" -m -- /system/bin/dumpsys thermalservice 2>/dev/null | grep -E "mName=(battery|skin|CPU7|GPU0)," | tail -n 8
+  else
+    timeout 5 dumpsys thermalservice 2>/dev/null | grep -E "mName=(battery|skin|CPU7|GPU0)," | tail -n 8
+  fi
+  echo "=== RESTARTING SERVICES ==="
+  restarting=$(getprop 2>/dev/null | grep "init\.svc\..*\[restarting\]" || true)
+  echo "${restarting:-none}"
+  echo "=== SUSPEND & TOP WAKEUPS ==="
+  echo "success=$(cat /sys/power/suspend_stats/success 2>/dev/null || echo ?) fail=$(cat /sys/power/suspend_stats/fail 2>/dev/null || echo ?) last_err=$(cat /sys/power/suspend_stats/last_failed_dev 2>/dev/null || echo ?)"
+  for d in /sys/class/wakeup/wakeup*; do
+    [ -d "$d" ] || continue
+    n=$(cat "$d/name" 2>/dev/null || continue)
+    t=$(cat "$d/total_time_ms" 2>/dev/null || echo 0)
+    [ "${t:-0}" -gt 0 ] 2>/dev/null && printf "%10s ms  %s\n" "$t" "$n"
+  done | sort -rn | head -n 5
+  echo "=== FREEZER & DOZE ==="
+  if [ -n "$gp" ] && [ -n "$hlinst" ]; then
+    freezer=$(timeout 5 nsenter -t "$gp" -m -- /system/bin/dumpsys activity 2>/dev/null | grep -m1 "use_freezer=" || echo "unknown")
+    doze=$(timeout 5 nsenter -t "$gp" -m -- /system/bin/dumpsys deviceidle 2>/dev/null | grep -m1 "mState=" || echo "unknown")
+  else
+    freezer=$(timeout 5 dumpsys activity 2>/dev/null | grep -m1 "use_freezer=" || echo "unknown")
+    doze=$(timeout 5 dumpsys deviceidle 2>/dev/null | grep -m1 "mState=" || echo "unknown")
+  fi
+  echo "$freezer"
+  echo "$doze"
+}
+
+cmd_bypass() {
+  ensure_root
+  local helper="$RT/hl_charge.sh"
+  local state_dir="$STAGE/state"
+  local state_file="$state_dir/bypass_charging"
+  local action="${1:-status}"
+  local out rc=0
+
+  [ -x "$helper" ] || helper="/data/local/hlbin/hl_charge"
+  [ -e "$helper" ] || { echo "hl bypass: missing hl_charge.sh" >&2; exit 1; }
+  mkdir -p "$state_dir" 2>/dev/null || true
+
+  case "$action" in
+    status|on|off|toggle)
+      out=$(sh "$helper" bypass "$action") || rc=$?
+      [ -n "$out" ] && echo "$out"
+      if [ "$rc" -eq 0 ]; then
+        case "$out" in
+          *"bypass=ON"*) echo "1" > "$state_file" 2>/dev/null || true ;;
+          *"bypass=OFF"*) echo "0" > "$state_file" 2>/dev/null || true ;;
+        esac
+      fi
+      exit "$rc"
+      ;;
+    *)
+      echo "Usage: hl bypass [status|on|off|toggle]" >&2
+      exit 1
+      ;;
+  esac
+}
+
+cmd_charge() {
+  ensure_root
+  local helper="$RT/hl_charge.sh"
+  local action="${1:-status}"
+  local cur_out cur_mode
+
+  [ -x "$helper" ] || helper="/data/local/hlbin/hl_charge"
+  [ -e "$helper" ] || { echo "hl charge: missing hl_charge.sh" >&2; exit 1; }
+
+  if [ "$action" = "cycle" ]; then
+    cur_out=$(sh "$helper" status 2>/dev/null || echo "")
+    cur_mode=$(printf '%s\n' "$cur_out" | sed -n 's/.*mode=\([^ ]*\).*/\1/p')
+    case "$cur_mode" in
+      fast) action="balanced" ;;
+      balanced) action="slow" ;;
+      *) action="fast" ;;
+    esac
+  fi
+
+  case "$action" in
+    status)
+      sh "$helper" status
+      ;;
+    fast|balanced|slow|FAST|BALANCED|SLOW)
+      sh "$helper" speed "$action"
+      ;;
+    *)
+      echo "Usage: hl charge [status|fast|balanced|slow|cycle]" >&2
+      exit 1
+      ;;
+  esac
+}
+
+cmd_grant_tile() {
+  ensure_root
+  local pkg="${1:-dev.honorlineage.bypasscharge}"
+  local ksud="/data/adb/ksu/bin/ksud"
+  [ -x "$ksud" ] || ksud="/data/adb/ksud"
+  local uid=""
+  local prof_tmp
+
+  [ -x "$ksud" ] || { echo "hl grant-tile: missing $ksud" >&2; exit 1; }
+
+  # Prefer Guest packages.list when invoked from Host, fall back to active /data & pm
+  if [ -r "$STAGE/data/system/packages.list" ]; then
+    uid=$(awk -v p="$pkg" '$1==p{print $2; exit}' "$STAGE/data/system/packages.list" 2>/dev/null)
+  fi
+  if [ -z "$uid" ] && [ -r /data/system/packages.list ]; then
+    uid=$(awk -v p="$pkg" '$1==p{print $2; exit}' /data/system/packages.list 2>/dev/null)
+  fi
+  if [ -z "$uid" ]; then
+    uid=$(pm list packages -U "$pkg" 2>/dev/null | sed -n 's/.*uid:\([0-9]*\).*/\1/p' | head -n 1)
+  fi
+  [ -n "$uid" ] || { echo "hl grant-tile: package '$pkg' not found" >&2; exit 1; }
+
+  if "$ksud" profile get --uid "$uid" "$pkg" 2>/dev/null | grep -q '"allow_su":[[:space:]]*true'; then
+    echo "hl grant-tile: $pkg (uid=$uid) already has allow_su=true"
+    return 0
+  fi
+
+  prof_tmp="/data/local/tmp/.hl_grant_ksu_${uid}.json"
+  cat > "$prof_tmp" <<EOF
+{"key":"$pkg","uid":$uid,"stored":true,"allow_su":true,"root":{"use_default":true,"uid":0,"gid":0,"groups":[],"capabilities":[],"selinux_domain":"u:r:ksu:s0","namespace":"inherited","flags":["NO_NEW_PRIVS"]}}
+EOF
+  if "$ksud" profile set "$prof_tmp" >/dev/null 2>&1; then
+    rm -f "$prof_tmp"
+    echo "hl grant-tile: granted allow_su=true for $pkg (uid=$uid)"
+  else
+    rm -f "$prof_tmp"
+    echo "hl grant-tile: ksud profile set failed for $pkg (uid=$uid)" >&2
+    exit 1
+  fi
+}
+
+cmd_install_termux() {
+  ensure_root
+  local d owner ctx dst count=0
+  for d in "$STAGE/data/user/0/com.termux/files/usr/bin" "/data/user/0/com.termux/files/usr/bin"; do
+    [ -d "$d" ] || continue
+    owner=$(stat -c '%u:%g' "$d" 2>/dev/null || echo "")
+    ctx=$(ls -ldZ "$d" 2>/dev/null | awk '{print $5}')
+    dst="$d/hl"
+    cat > "$dst" <<'TERMUXWRAP'
+#!/data/data/com.termux/files/usr/bin/sh
+# HonorLineage Termux launcher (works identically in Guest LineageOS & Host MagicOS)
+SU="/system/bin/su"
+[ -x "$SU" ] || SU=$(command -v su 2>/dev/null || echo /system/bin/su)
+if [ "$#" -eq 0 ]; then
+  exec "$SU" -c "env -u LD_PRELOAD -u LD_LIBRARY_PATH PATH=/system/bin:/system/xbin /system/bin/nsenter -t 1 -m -- /system/bin/sh /data/local/tmp/honorlineage/runtime/hl_menu.sh"
+fi
+_args=""
+for _a in "$@"; do
+  _q=$(printf '%s' "$_a" | sed "s/'/'\\\\''/g")
+  _args="$_args '$_q'"
+done
+exec "$SU" -c "env -u LD_PRELOAD -u LD_LIBRARY_PATH PATH=/system/bin:/system/xbin /system/bin/nsenter -t 1 -m -- /system/bin/sh /data/local/tmp/honorlineage/runtime/hl $_args"
+TERMUXWRAP
+    chmod 0700 "$dst"
+    [ -n "$owner" ] && chown "$owner" "$dst" 2>/dev/null || true
+    [ -n "$ctx" ] && chcon "$ctx" "$dst" 2>/dev/null || true
+    echo "hl install-termux: installed $dst (owner=${owner:-?}, ctx=${ctx:-?})"
+    count=$((count + 1))
+  done
+  if [ "$count" -eq 0 ]; then
+    echo "hl install-termux: no Termux usr/bin directory found" >&2
+    exit 1
+  fi
+}
+
+cmd_help() {
+  cat <<'EOF'
+Usage: hl [command]
+  menu            Open interactive Termux control menu
+  s | status      Show active OS, daemons, NFC, battery, and network links (default)
+  power | health  Show CPU, thermals, restarting services, suspend/wakeups, freezer & Doze
+  bypass [arg]    Hardware bypass charging control: status (default) | on | off | toggle
+  charge [arg]    3-mode charge speed control: status (default) | fast | balanced | slow | cycle
+  grant-tile [p]  Dynamically resolve package UID and ensure KSU allow_su=true
+  u | up | start  Switch from MagicOS 10 to LineageOS 23.2
+  r | reload      Direct Guest-to-Guest reload (~60-75s, skips MagicOS bounce)
+  m | mods        List Guest KernelSU modules and their status
+  b | back        In-place return to MagicOS 10 (keeps temp root, ~15-20s)
+  reboot          Clean reboot back to stock MagicOS 10
+  logs            Show tail of guest_boot.log, switch.log, return.log
+  install-termux  Install 'hl' wrapper into both Guest & Host Termux
+  help            Show this help
+EOF
+}
+
+case "${1:-status}" in
+  menu) exec /system/bin/sh "$RT/hl_menu.sh" ;;
+  s|status) cmd_status ;;
+  power|health) cmd_power ;;
+  bypass) shift; cmd_bypass "${1:-status}" ;;
+  charge) shift; cmd_charge "${1:-status}" ;;
+  grant-tile) shift; cmd_grant_tile "${1:-dev.honorlineage.bypasscharge}" ;;
+  u|up|start) cmd_up ;;
+  r|reload) cmd_reload ;;
+  m|mods) cmd_mods ;;
+  b|back|return) cmd_back ;;
+  reboot) cmd_reboot ;;
+  logs) cmd_logs ;;
+  install-termux) cmd_install_termux ;;
+  help|-h|--help) cmd_help ;;
+  *)
+    echo "hl: unknown command '$1'" >&2
+    cmd_help >&2
+    exit 1
+    ;;
+esac
