@@ -470,9 +470,15 @@ def patch_services_jar():
         "guest_no_vold_keys.py",
         "guest_no_gatekeeper.py",
         "guest_power_guards.py",
+        "guest_no_sysrq_crash.py",
         "guest_no_biometric_remove.py",
         "guest_no_biometric_cleanup.py",
+        "guest_no_new_users.py",
+        "guest_no_apex_installs.py",
+        "guest_pdb_readonly.py",
         "guest_own_idmap.py",
+        "guest_no_wipe_secrets.py",
+        "guest_no_update_engine.py",
         "guest_own_vold.py",
     }
     patches = [

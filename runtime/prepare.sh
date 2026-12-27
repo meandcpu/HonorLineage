@@ -358,7 +358,7 @@ fi
 assert_inside_rootfs "$ROOTFS/apex"
 
 if [ -f /apex/apex-info-list.xml ]; then
-  awk '/<apex-info / && /com\.hihonor\.|com\.android\.(q|ux)performance/ {skip=1; next} skip && /<\/apex-info>/ {skip=0; next} !skip {print}' \
+  awk '/<apex-info / && /com\.hihonor\.|com\.android\.(q|ux)performance/ {if ($0 ~ /\/>|<\/apex-info>/) next; skip=1; next} skip && /<\/apex-info>/ {skip=0; next} !skip {print}' \
     /apex/apex-info-list.xml > "$STAGE/apex-info-list.filtered.xml" || die "filter apex-info-list.xml failed"
 fi
 
@@ -478,7 +478,7 @@ APEX_INFO_HASH=$(sha256sum "$STAGE/apex-info-list.filtered.xml" 2>/dev/null | aw
 APEX_SIG="v3|list=${GSI_APEX_LIST}|stubs=${HOST_APEX_STUBS}|info=${APEX_INFO_HASH}"
 CUR_APEX_SIG=$(cat "$STAGE/apex.sig" 2>/dev/null || echo "")
 
-if ! awk -v p="$ROOTFS/apex" '$5==p && $9=="ext4" {f=1} END{exit !f}' /proc/self/mountinfo 2>/dev/null || \
+if ! awk -v p="$ROOTFS/apex" '$5==p {for(i=7;i<=NF;i++) if($i=="-") {if($(i+1)=="ext4") f=1; break}} END{exit !f}' /proc/self/mountinfo 2>/dev/null || \
    [ ! -s "$STAGE/apex.raw" ] || [ "$CUR_APEX_SIG" != "$APEX_SIG" ]; then
   if awk -v p="$ROOTFS/apex" '$5==p {f=1} END{exit !f}' /proc/self/mountinfo 2>/dev/null; then
     "$BB" mount --make-rprivate "$ROOTFS/apex" 2>/dev/null || true
@@ -567,7 +567,7 @@ if [ ! -s "$STAGE/apex.raw" ] || [ "$CUR_APEX_SIG" != "$APEX_SIG" ]; then
   say "Built $STAGE/apex.raw cleanly ($APEX_EXTRACTED GSI APEX payloads)"
 fi
 
-if ! awk -v p="$ROOTFS/apex" '$5==p && $9=="ext4" {f=1} END{exit !f}' /proc/self/mountinfo 2>/dev/null; then
+if ! awk -v p="$ROOTFS/apex" '$5==p {for(i=7;i<=NF;i++) if($i=="-") {if($(i+1)=="ext4") f=1; break}} END{exit !f}' /proc/self/mountinfo 2>/dev/null; then
   for l in $("$BB" losetup -a 2>/dev/null | grep "honorlineage/apex.raw" | cut -d: -f1); do
     "$BB" losetup -d "$l" 2>/dev/null || true
   done
@@ -715,7 +715,7 @@ done
 SEXT_DIR="$ROOTFS/system/system_ext"
 assert_inside_rootfs "$SEXT_DIR"
 if [ "$HL_ENABLE_IMS" = "1" ] || [ "$HL_ENABLE_HNCAMERA" = "1" ] || [ "$HL_ENABLE_NFC" = "1" ] || [ "$HL_GMS_MODE" = "microg" ] || [ "$HL_GMS_MODE" = "gapps" ] || [ -f "$OUT/honor400-framework-overlay.apk" ] || [ -f "$OUT/media_codecs_crow_v0_patched.xml" ] || [ -f "$OUT/audio_effects_honor400.xml" ] || [ -f "$OUT/audio_policy_configuration_honor400.xml" ] || [ -f "$OUT/Vendor_2888_Product_2000.kl" ]; then
-  if ! awk -v p="$SEXT_DIR" '$5==p && $9=="ext4" {f=1} END{exit !f}' /proc/self/mountinfo 2>/dev/null; then
+  if ! awk -v p="$SEXT_DIR" '$5==p {for(i=7;i<=NF;i++) if($i=="-") {if($(i+1)=="ext4") f=1; break}} END{exit !f}' /proc/self/mountinfo 2>/dev/null; then
     OV_SRC="$STAGE/sext_overlay_src"
     rm -rf "$OV_SRC" "$STAGE/sext_overlay_tmpfs"
     mkdir -p "$OV_SRC/framework" "$OV_SRC/etc/permissions" "$OV_SRC/etc/sysconfig"
@@ -924,6 +924,9 @@ XML
       say "Staged official microG GmsCore + FakeStore + privapp/sysconfig/default-permissions"
     elif [ "$HL_GMS_MODE" = "gapps" ] && [ -d "$STAGE/gapps/priv-app" ]; then
       /system/bin/cp -af "$STAGE/gapps/." "$OV_SRC/" || die "copy curated Core GApps into OV_SRC failed"
+      say "Staged Minimal Core GApps (PrebuiltGmsCore, Phonesky, GoogleServicesFramework, configs)"
+    elif [ "$HL_GMS_MODE" = "gapps" ] && [ -d "$STAGE/gapps/core/priv-app" ]; then
+      /system/bin/cp -af "$STAGE/gapps/core/." "$OV_SRC/" || die "copy curated Core GApps into OV_SRC failed"
       say "Staged Minimal Core GApps (PrebuiltGmsCore, Phonesky, GoogleServicesFramework, configs)"
     fi
 
@@ -1600,8 +1603,20 @@ if [ ! -f "$GDATA/system/packages.xml" ]; then
                "$GDATA/system" "$GDATA/system_de" "$GDATA/system_ce" "$GDATA/anr" "$GDATA/data" 2>/dev/null || true
   chown -R 1000:1000 "$GDATA/resource-cache" "$GDATA/system" "$GDATA/system_de" "$GDATA/system_ce" \
                      "$GDATA/user" "$GDATA/user_de" "$GDATA/misc" "$GDATA/misc_de" "$GDATA/misc_ce" 2>/dev/null || true
-  chcon -R u:object_r:system_data_file:s0 "$GDATA" 2>/dev/null || true
+  chcon -R u:object_r:system_data_file:s0 "$GDATA/resource-cache" "$GDATA/system" "$GDATA/system_de" \
+        "$GDATA/system_ce" "$GDATA/user" "$GDATA/user_de" "$GDATA/misc" "$GDATA/misc_de" \
+        "$GDATA/misc_ce" "$GDATA/anr" "$GDATA/data" 2>/dev/null || true
   chcon -R u:object_r:app_data_file:s0 "$GDATA/user/0"/* "$GDATA/user_de/0"/* 2>/dev/null || true
+fi
+# Re-assert strict ownership/modes on NFC, installd, and adb_keys after clean-data initialization
+chown 0:0 "$GDATA/misc/installd" 2>/dev/null || true
+chmod 0700 "$GDATA/misc/installd" 2>/dev/null || true
+chown -R 1027:1027 "$GDATA/nfc" "$GDATA/misc/nfc" 2>/dev/null || true
+chmod -R 0770 "$GDATA/nfc" "$GDATA/misc/nfc" 2>/dev/null || true
+if [ -f "$GDATA/misc/adb/adb_keys" ]; then
+  chown 1000:2000 "$GDATA/misc/adb/adb_keys" 2>/dev/null || true
+  chmod 0640 "$GDATA/misc/adb/adb_keys" 2>/dev/null || true
+  chcon u:object_r:adb_keys_file:s0 "$GDATA/misc/adb/adb_keys" 2>/dev/null || true
 fi
 
 mkdir -p "$GDATA/app" "$GDATA/app-private" "$GDATA/app-staging" \

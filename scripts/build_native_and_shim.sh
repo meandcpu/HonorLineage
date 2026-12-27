@@ -12,15 +12,22 @@ D8="$SDK/build-tools/$ANDROID_BUILD_TOOLS_VER/d8"
 
 mkdir -p "$BASE/out" "$BASE/work/shim_classes"
 
-echo "==> Building static aarch64 zygote_exec"
-"$NDK_BIN/aarch64-linux-android30-clang" -O2 -static -Wall -Wextra \
+if [ -x "$NDK_BIN/aarch64-linux-android30-clang" ]; then
+  CLANG="$NDK_BIN/aarch64-linux-android30-clang"
+else
+  CLANG="$(ls -1 "$NDK_BIN"/aarch64-linux-android*-clang 2>/dev/null | sort -V | tail -n 1 || true)"
+fi
+[ -x "$CLANG" ] || { echo "ERROR: no aarch64-linux-android*-clang found in $NDK_BIN" >&2; exit 1; }
+
+echo "==> Building static aarch64 zygote_exec ($CLANG)"
+"$CLANG" -O2 -static -Wall -Wextra \
   -o "$BASE/out/zygote_exec" "$BASE/native/zygote_exec.c"
 "$NDK_BIN/llvm-strip" --strip-all "$BASE/out/zygote_exec"
 chmod 755 "$BASE/out/zygote_exec"
 file "$BASE/out/zygote_exec"
 
-echo "==> Building static aarch64 susfs_ctl"
-"$NDK_BIN/aarch64-linux-android30-clang" -O2 -static -Wall -Wextra \
+echo "==> Building static aarch64 susfs_ctl ($CLANG)"
+"$CLANG" -O2 -static -Wall -Wextra \
   -o "$BASE/out/susfs_ctl" "$BASE/native/susfs_ctl.c"
 "$NDK_BIN/llvm-strip" --strip-all "$BASE/out/susfs_ctl"
 chmod 755 "$BASE/out/susfs_ctl"

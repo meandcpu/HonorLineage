@@ -50,6 +50,7 @@ See [NOTICE](NOTICE) for exact file-by-file attribution and modification notes.
 ---
 
 ## Honest Limitations
+- **Host Screen Lock Must Be Disabled:** Host MagicOS requires screen lock and automatic OTA updates to stay disabled while using this setup. A full reboot returns the phone to unlocked stock MagicOS — consider this physical-security trade-off carefully before using it on a primary device.
 - **Play Integrity:** Reports **`MEETS_BASIC_INTEGRITY`** inside the Guest container even though hardware TEE/RKP attestation passes cleanly (Host MagicOS stays `3/3 STRONG` when returning with pass-through SUSFS). The remaining signal is the container's `procfs` mount visibility (`/` on loop device, `/data` on staging path). See [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) §13.
 - **SELinux Enforcing Caveat:** `setenforce 1` (`Enforcing`) is enabled inside the Guest, but to support container mounts and optional Zygisk injection, `zygote64` runs in `u:r:ksu:s0` and `runtime/selinux_rules.txt` includes broader-than-stock rules (e.g. `tmpfs` execute, `system_server` `execmem`). Treat this as compatibility hardening, not stock Android MAC isolation.
 - **No Face Unlock:** Honor 400 has no standard `IBiometricsFace` HAL; MagicOS uses a proprietary 2D service not available to AOSP/LineageOS.
@@ -82,17 +83,17 @@ Run on the phone as root (`su -c 'hl ...'`), or install the Termux wrapper with 
 
 | Command | Alias | Description |
 | :--- | :--- | :--- |
-| `hl` | `hl menu` | Interactive Termux control menu (Guest ↔ Host) |
+| `hl menu` | bare `hl` (Termux) | Interactive Termux control menu (Guest ↔ Host) |
 | `hl up` | `hl u` | Switch from MagicOS 10 to LineageOS 23.2 (~30–45 s) |
 | `hl back` | `hl b` | Return in-place to MagicOS 10 keeping temp root (~15–20 s) |
 | `hl reload` | `hl r` | Direct Guest → Guest reload without waking MagicOS (~60–75 s) |
-| `hl status` | `hl s` | Active OS, `system_server`, `hlinstld`, `artd`, NFC, SUSFS, battery & net |
+| `hl status` | `hl s` / bare `hl` (root) | Active OS, `system_server`, `hlinstld`, `artd`, NFC, SUSFS, battery & net |
 | `hl power` | `hl health` | CPU, frequencies, temps, restarting services, suspend/wakeup & freezer |
 | `hl bypass` | — | Hardware bypass charging: `status \| on \| off \| toggle` |
 | `hl charge` | — | 3-mode charging speed: `status \| fast \| balanced \| slow \| cycle` |
 | `hl grant-tile [pkg]` | — | Dynamically resolve package UID and grant KSU `allow_su=true` |
 | `hl mods` | `hl m` | List Guest modules under `data/adb/modules` |
-| `hl logs` | — | Tail `guest_boot.log`, `hl_switch.log`, and `hl_return.log` |
+| `hl logs` | — | Tail `guest_boot.log`, `switch.log`, and `return.log` |
 | `hl install-termux` | — | Install thin `hl` wrapper into Guest and Host Termux |
 | `hl reboot` | — | Restore Host state and perform a full reboot into stock MagicOS |
 

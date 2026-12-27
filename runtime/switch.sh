@@ -161,7 +161,7 @@ if [ ! -f "$BACKUP/orig_udfp_enable" ] && [ -r /sys/touchscreen/udfp_enable ]; t
   [ -n "$_orig_udfp" ] && printf '%s\n' "$_orig_udfp" > "$BACKUP/orig_udfp_enable"
 fi
 
-"$RP" persist.sys.disable_rescue true 2>/dev/null || true
+"$RP" -n persist.sys.disable_rescue true 2>/dev/null || true
 "$RP" sys.rescue_boot_count 0 2>/dev/null || true
 "$RP" ro.control_privapp_permissions log 2>/dev/null || true
 "$RP" -n qemu.hw.mainkeys 0 2>/dev/null || true
@@ -558,6 +558,9 @@ if [ "$HL_ENABLE_SUSFS" = "1" ]; then
     say "SUSFS Guard LKM already loaded in kernel"
   fi
 fi
+
+# Reset stale Host sys.boot_completed=1 so Guest bootanimation & watchers wait for Guest boot
+"$RP" -n sys.boot_completed 0 2>/dev/null || true
 
 cp -f "$RT/inner.sh" "$STAGE/data/inner.sh"
 chmod 700 "$STAGE/data/inner.sh"

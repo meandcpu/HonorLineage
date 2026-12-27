@@ -233,12 +233,17 @@ def sanitize_method_block(block, dead_field_strs, dead_method_strs, counts):
         return f"{hdr}{make_stub_body('V')}.end method\n"
 
     counts["regular"] += 1
-    # Preserve .param / .annotation lines cleanly when replacing method body
+    # Preserve .param / .annotation / .end param blocks cleanly when replacing method body
     kept_meta = []
     in_ann = False
+    in_param = False
     for ln in lines[1:-1]:
         st = ln.strip()
         if st.startswith(".param "):
+            in_param = True
+            kept_meta.append(ln)
+        elif st == ".end param" and in_param:
+            in_param = False
             kept_meta.append(ln)
         elif st.startswith(".annotation "):
             in_ann = True
@@ -320,9 +325,12 @@ def write_res_helper(smali_root: str) -> None:
         for fn in fns:
             if fn.endswith(".class"):
                 class_files.append(os.path.join(dp, fn))
+    d8_env = os.environ.copy()
+    d8_env["PATH"] = f"{os.path.join(_JAVA_HOME, 'bin')}:{d8_env.get('PATH', '')}"
     subprocess.run(
         [D8, "--min-api", "36", "--lib", ANDROID_JAR, "--output", dex_jar, *class_files],
         check=True,
+        env=d8_env,
     )
     subprocess.run(
         [JAVA, "-jar", APKTOOL_JAR, "d", "-f", "--no-res", "-o", dec_dir, dex_jar],

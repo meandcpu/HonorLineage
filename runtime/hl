@@ -86,7 +86,7 @@ cmd_up() {
       ANDROID_TZDATA_ROOT=/apex/com.android.tzdata \
       EXTERNAL_STORAGE=/sdcard \
       ASEC_MOUNTPOINT=/mnt/asec \
-      HL_GMS_MODE="'"${HL_GMS_MODE:-gapps}"'" HL_ENABLE_IMS="'"${HL_ENABLE_IMS:-1}"'" HL_ENABLE_HNCAMERA="'"${HL_ENABLE_HNCAMERA:-1}"'" HL_ENABLE_NFC="'"${HL_ENABLE_NFC:-1}"'" HL_ENABLE_SUSFS="'"${HL_ENABLE_SUSFS:-1}"'" \
+      HL_GMS_MODE="'"${HL_GMS_MODE:-none}"'" HL_ENABLE_IMS="'"${HL_ENABLE_IMS:-1}"'" HL_ENABLE_HNCAMERA="'"${HL_ENABLE_HNCAMERA:-1}"'" HL_ENABLE_NFC="'"${HL_ENABLE_NFC:-1}"'" HL_ENABLE_SUSFS="'"${HL_ENABLE_SUSFS:-1}"'" \
       /system/bin/sh "'"$RT"'/switch.sh" >"'"$STAGE"'/hl_switch.log" 2>&1
   ' </dev/null >/dev/null 2>&1 &
   echo "hl: switching to LineageOS 23.2 in background (~25-35s). Log: $STAGE/hl_switch.log"
@@ -131,7 +131,13 @@ cmd_status() {
   gp=$(printf '%s\n' "$ss" | awk '{print $1}')
   hlinst=$(timeout 5 dumpsys --pid hlinstld 2>/dev/null | tr -dc '0-9')
   artd_pid=$(pidof artd 2>/dev/null || true)
-  if [ -n "$hlinst" ] || is_same_boot_session; then
+  local _lp=""
+  if [ -f "$STAGE/.hl.lock/pid" ]; then
+    _lp=$(cat "$STAGE/.hl.lock/pid" 2>/dev/null || echo "")
+  fi
+  if [ -n "$_lp" ] && kill -0 "$_lp" 2>/dev/null; then
+    os_name="Transitioning (switch/return in progress)"
+  elif [ -n "$hlinst" ] || is_same_boot_session; then
     os_name="LineageOS 23.2 (guest)"
   else
     os_name="MagicOS 10 (host)"
@@ -236,7 +242,7 @@ cmd_reload() {
       ANDROID_TZDATA_ROOT=/apex/com.android.tzdata \
       EXTERNAL_STORAGE=/sdcard \
       ASEC_MOUNTPOINT=/mnt/asec \
-      HL_FROM_RELOAD=1 HL_GMS_MODE="'"${HL_GMS_MODE:-gapps}"'" HL_ENABLE_IMS="'"${HL_ENABLE_IMS:-1}"'" HL_ENABLE_HNCAMERA="'"${HL_ENABLE_HNCAMERA:-1}"'" HL_ENABLE_NFC="'"${HL_ENABLE_NFC:-1}"'" HL_ENABLE_SUSFS="'"${HL_ENABLE_SUSFS:-1}"'" \
+      HL_FROM_RELOAD=1 HL_GMS_MODE="'"${HL_GMS_MODE:-none}"'" HL_ENABLE_IMS="'"${HL_ENABLE_IMS:-1}"'" HL_ENABLE_HNCAMERA="'"${HL_ENABLE_HNCAMERA:-1}"'" HL_ENABLE_NFC="'"${HL_ENABLE_NFC:-1}"'" HL_ENABLE_SUSFS="'"${HL_ENABLE_SUSFS:-1}"'" \
       /system/bin/sh "'"$RT"'/switch.sh" >"'"$STAGE"'/hl_switch.log" 2>&1
   ' </dev/null >/dev/null 2>&1 &
   echo "hl: direct Guest-to-Guest reload started (keeps MagicOS down & SUSFS loaded, ~60-75s). Logs: $STAGE/hl_return.log & $STAGE/hl_switch.log"

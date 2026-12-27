@@ -182,8 +182,12 @@ int main(void) {
 
     int got_exec = 0;
     for (;;) {
-        while (waitpid(child, &st, __WALL) < 0) {
-            if (errno != EINTR) break;
+        pid_t w;
+        while ((w = waitpid(child, &st, __WALL)) < 0 && errno == EINTR) {
+        }
+        if (w < 0) {
+            perror("waitpid(exec)");
+            break;
         }
         if (WIFEXITED(st) || WIFSIGNALED(st)) {
             goto wait_child;
@@ -217,8 +221,12 @@ int main(void) {
 
     int halted = 0;
     for (;;) {
-        while (waitpid(child, &st, __WALL) < 0) {
-            if (errno != EINTR) break;
+        pid_t w;
+        while ((w = waitpid(child, &st, __WALL)) < 0 && errno == EINTR) {
+        }
+        if (w < 0) {
+            perror("waitpid(stop)");
+            break;
         }
         if (WIFEXITED(st) || WIFSIGNALED(st)) {
             goto wait_child;

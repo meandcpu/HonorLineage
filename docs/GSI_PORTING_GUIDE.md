@@ -22,12 +22,12 @@ This guide summarizes what can be reused directly versus what must be regenerate
 - `ro.product.*_for_attestation` (`HONOR / HNDNYX / DNY-NX9`), `ro.surface_flinger.uclamp.min=200`, `vm.swappiness=60`, `vm.vfs_cache_pressure=80`, `dalvik.vm.madvise.*`
 - `ensure_app_storage.sh` (atomic lock + diff fast-path) and `surfaceflinger` `top-app` + `SCHED_FIFO` pinning
 - Guest-Native NyaZygisk (`patcher/nyazygisk_hl_guest_mode.patch`, `HL_GUEST_MODE=1`)
-- `overlay_honor400/` (`display_id_4630946177425694594.xml`, `audio_effects_honor400.xml`, `audio_policy_configuration_honor400.xml`, `Vendor_2888_Product_2000.kl`, `gps_debug.conf`, `host_installd_honor.txt`), `overlay_systemui/`, `patcher/guards/`, `shim_ims/`, `out/honor_cam_shim.jar`, `out/framework_res_hnext_patched.apk`, `out/cameraserver_patched`
+- `overlay_honor400/` (`display_id_4630946177425694594.xml`, `audio_effects_honor400.xml`, `audio_policy_configuration_honor400.xml`, `Vendor_2888_Product_2000.kl`, `gps_debug.conf`, `host_installd_honor.txt`), `overlay_systemui/`, `patcher/guards/`, `shim_ims/`, `out/honor_cam_shim.jar`, `out/framework_res_hnext_patched.apk`
 
 ### B. GSI-Dependent (Must Be Regenerated from the New GSI)
 1. **`services_patched.jar`:** Must be rebuilt from the new GSI's `/system/framework/services.jar` via `./build.sh` (`patcher/build_overlays.py` + `honor_storage_guards.py` + `patcher/guards/` + `guard_verifier.py` with **`0 violations`**). Reusing another ROM's `services_patched.jar` will crash `system_server`.
 2. **`framework_patched.jar` & `libcamera_client_patched.so`:** `ICameraService` Binder transaction alignment (`+3` offset check) must match the new GSI.
-3. **`installd_patched`, `vold_patched`, `service.incremental_patched.so`, `libstagefright_patched.so`, `libsensorservice_patched.so`:** Re-extracted and patched from the new GSI automatically by `./build.sh`.
+3. **`installd_patched`, `vold_patched`, `service.incremental_patched.so`, `libstagefright_patched.so`, `libsensorservice_patched.so`, `cameraserver_patched`:** Re-extracted and patched from the new GSI automatically by `./build.sh`.
 4. **RRO overlay resource names (`overlay_systemui/`):** Verify `pixel_pitch=55.28` (`dimen`) and `config_screenRecorderMaxFramerate=60` (`integer`) match custom ROM resource names if targeting crDroid or similar forks.
 5. **`ro.build.version.sdk_full`:** Confirm the new GSI's `system/build.prop` value (e.g., `36.1`) matches what `runtime/switch.sh` sets.
 6. **Flashlight strength slider:** Honor 400 Camera2 HAL supports 12 levels (`android.flash.info.strengthMaximumLevel=12`). If the new GSI compiles `com.android.systemui.flashlight_strength=true`, it works with no extra patch.

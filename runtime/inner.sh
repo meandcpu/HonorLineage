@@ -8,6 +8,13 @@ ROOTFS="$STAGE/rootfs"
 BB="${BB:-/data/adb/ksu/bin/busybox}"
 [ -x "$BB" ] || BB=$(command -v busybox 2>/dev/null || echo busybox)
 
+_ns_self=$(readlink /proc/self/ns/mnt 2>/dev/null || true)
+_ns_init=$(readlink /proc/1/ns/mnt 2>/dev/null || true)
+if [ -n "$_ns_self" ] && [ -n "$_ns_init" ] && [ "$_ns_self" = "$_ns_init" ]; then
+  echo "[inner] FATAL: refusing to run in Host PID 1 mount namespace (use switch.sh / unshare -m)" >&2
+  exit 1
+fi
+
 echo "[inner] Pivoting root to $ROOTFS..."
 cd "$ROOTFS" || exit 1
 "$BB" mount --make-rprivate /
@@ -351,7 +358,7 @@ done
       done
       chrt -f -p "$_sfp" 2 2>/dev/null || true
     fi
-    if [ -w /proc/susfs_hide_mounts ] && [ -x /data/local/hlbin/susfs_ctl ]; then
+    if [ "'"${HL_ENABLE_SUSFS:-1}"'" = "1" ] && [ -w /proc/susfs_hide_mounts ] && [ -x /data/local/hlbin/susfs_ctl ]; then
       /data/local/hlbin/susfs_ctl 1 2>/dev/null || true
     fi
     for _d in /data/adb/modules/*; do

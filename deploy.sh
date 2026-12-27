@@ -5,6 +5,7 @@ set -euo pipefail
 BASE="$(cd "$(dirname "$0")" && pwd)"
 STAGE="/data/local/tmp/honorlineage"
 SKIP_GSI=0
+FORCE_GSI=0
 
 usage() {
   cat <<'EOF'
@@ -12,6 +13,7 @@ Usage: ./deploy.sh [OPTIONS]
 
 Options:
   --skip-gsi   Skip pushing gsi/system.raw (useful when updating only runtime/out)
+  --force-gsi  Force re-pushing gsi/system.raw even if size and SHA-256 match
   -h, --help   Show this help message
 EOF
 }
@@ -19,6 +21,7 @@ EOF
 while [ $# -gt 0 ]; do
   case "$1" in
     --skip-gsi) SKIP_GSI=1 ;;
+    --force-gsi) FORCE_GSI=1 ;;
     -h|--help) usage; exit 0 ;;
     *) echo "ERROR: unknown option: $1" >&2; usage >&2; exit 1 ;;
   esac
@@ -82,8 +85,16 @@ if [ "$SKIP_GSI" -eq 0 ]; then
   fi
   LOCAL_SIZE="$(stat -Lc '%s' "$BASE/gsi/system.raw")"
   REMOTE_SIZE="$(adb shell "su -c 'stat -c %s $STAGE/system.raw 2>/dev/null || echo 0'" | tr -dc '0-9')"
-  if [ "$LOCAL_SIZE" = "$REMOTE_SIZE" ] && [ "$REMOTE_SIZE" != "0" ]; then
-    echo "==> gsi/system.raw already matches remote size ($LOCAL_SIZE bytes); skipping transfer"
+  if [ "$FORCE_GSI" -eq 0 ] && [ "$LOCAL_SIZE" = "$REMOTE_SIZE" ] && [ "$REMOTE_SIZE" != "0" ]; then
+    echo "==> Remote gsi/system.raw matches size ($LOCAL_SIZE bytes); verifying SHA-256..."
+    LOCAL_SHA="$(sha256sum "$BASE/gsi/system.raw" | awk '{print $1}')"
+    REMOTE_SHA="$(adb shell "su -c 'sha256sum $STAGE/system.raw 2>/dev/null'" | awk '{print $1}' | tr -d '\r')"
+    if [ -n "$LOCAL_SHA" ] && [ "$LOCAL_SHA" = "$REMOTE_SHA" ]; then
+      echo "==> gsi/system.raw SHA-256 matches ($LOCAL_SHA); skipping transfer"
+    else
+      echo "==> SHA-256 mismatch; pushing gsi/system.raw ($LOCAL_SIZE bytes) — this may take a minute..."
+      adb push "$BASE/gsi/system.raw" "$STAGE/system.raw"
+    fi
   else
     echo "==> Pushing gsi/system.raw ($LOCAL_SIZE bytes) — this may take a minute..."
     adb push "$BASE/gsi/system.raw" "$STAGE/system.raw"
@@ -93,9 +104,9 @@ else
 fi
 
 if [ "${HL_GMS_MODE:-none}" = "gapps" ] && [ -d "$BASE/gapps/core" ]; then
-  echo "==> Pushing gapps/core/ -> $STAGE/gapps/core/"
+  echo "==> Pushing gapps/core/ -> $STAGE/gapps/"
   adb shell "su -c 'rm -rf $STAGE/gapps && mkdir -p $STAGE/gapps'"
-  adb push "$BASE/gapps/core" "$STAGE/gapps/"
+  adb push "$BASE/gapps/core/." "$STAGE/gapps/"
 elif [ "${HL_GMS_MODE:-none}" = "microg" ] && [ -d "$BASE/microg" ]; then
   echo "==> Pushing microg/ -> $STAGE/microg/"
   adb shell "su -c 'rm -rf $STAGE/microg && mkdir -p $STAGE'"
