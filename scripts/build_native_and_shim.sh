@@ -40,7 +40,7 @@ if [ "${HL_ENABLE_IMS:-1}" = "1" ]; then
   mapfile -t JSRCS < <(find "$BASE/shim_ims/src" -name '*.java')
   "$JDK/javac" --release 17 -cp "$ANDROID_JAR" -d "$BASE/work/shim_classes" "${JSRCS[@]}"
   mapfile -t JCLS < <(find "$BASE/work/shim_classes" -name '*.class')
-  "$D8" --min-api 36 --lib "$ANDROID_JAR" --output "$BASE/out/honor_ims_shim.jar" "${JCLS[@]}"
+  "$D8" --min-api "${ANDROID_SDK_INT:-37}" --lib "$ANDROID_JAR" --output "$BASE/out/honor_ims_shim.jar" "${JCLS[@]}"
   ls -lh "$BASE/out/zygote_exec" "$BASE/out/susfs_ctl" "$BASE/out/honor_ims_shim.jar"
 else
   echo "==> Skipping honor_ims_shim.jar (HL_ENABLE_IMS=0)"

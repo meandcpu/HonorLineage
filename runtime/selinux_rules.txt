@@ -1,4 +1,4 @@
-# honorlineage minimal SELinux policy additions for LineageOS 23.2 on Honor 400 (SELinux Enforcing)
+# honorlineage minimal SELinux policy additions for LineageOS GSI on Honor 400 (SELinux Enforcing)
 allow kernel shell_data_file file { read open getattr }
 allow domain tmpfs file { read open getattr map execute }
 allow system_server tmpfs dir { read open search getattr }
@@ -71,3 +71,12 @@ allow vendor_hal_perf_default vendor_sysfs_kgsl file { read write open getattr }
 allow system_server sysfs_touchscreen file { read write open getattr }
 # Allow system_server (HonorGuestFp) to mute/unmute /dev/fingerprint TP IRQ gate across screen-off UDFPS wake
 allow system_server dev_fingerprint chr_file { read write open ioctl getattr }
+# Allow Android 17 Guest-native zygote_next / native_app_zygote IPC under Enforcing
+allow native_app_zygote ksu unix_dgram_socket { getattr read write }
+allow native_app_zygote ksu unix_seqpacket_socket { getattr read write accept connectto getopt setopt }
+allow native_app_zygote ksu fd { use }
+allow native_app_zygote zygote_next_socket sock_file { read write getattr }
+allow system_server ksu unix_seqpacket_socket { connectto getattr read write }
+allow system_server zygote_next_socket sock_file { read write getattr }
+# Silence 1/sec vendor_location retry spam for ISensorManager
+allow vendor_location fwk_sensor_hwservice hwservice_manager { find }

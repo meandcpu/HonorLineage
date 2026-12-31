@@ -106,7 +106,7 @@ This document records the real symptoms, root causes, and permanent fixes discov
 
 ## 15. Shizuku-Next "Start via Root" Fails (`setns(1)` + `BOOTCLASSPATH`)
 - **Root Cause:** `libshizuku.so` calls `access("/proc/1/ns/mnt", R_OK)` + `setns()` into Host PID 1 (missing Guest APK), and `su` passes Host's `BOOTCLASSPATH` (`framework-magic.jar`), crashing `app_process64` with `DEX2OATBOOTCLASSPATH must be a prefix of BOOTCLASSPATH`.
-- **Fix:** `scripts/patch_shizuku_guest.py` patches the unique ARM64 `access("/proc/1/ns/mnt", R_OK)` site to `mov w0, #-1` (`00 00 80 12`), fail-closed, paired with a thin `libshizuku.so` wrapper that runs `nsenter -t $(pidof system_server) -m` and sources Guest `/data/local/tmp/classpath.rc`.
+- **Fix:** `scripts/patch_shizuku_guest.py` patches the unique ARM64 `access("/proc/1/ns/mnt", R_OK)` site to `mov w0, #-1` (`00 00 80 12`), fail-closed, and `--write-wrapper` generates a `0755` `libshizuku.so` wrapper that runs `nsenter -t $(pidof system_server) -m`, clears `LD_PRELOAD`/`LD_LIBRARY_PATH`, and exports Guest `/data/local/tmp/classpath.rc`. Verified through `v14.0.48-next` on Android 17. Re-apply after app updates or major Android SDK upgrades because PackageManager re-extracts the stock binary.
 
 ## 16. Honor Camera (`HnCamera2`) Crashes (`HwServiceHost` & `alert_dialog_magic.xml`)
 - **Root Cause 1:** After `hl reload`, Host `HwServiceHost` remained alive and rejected Guest `com.hihonor.camera` with `SecurityException` (missing `HW_SERVICE_HOST` permission).
@@ -141,9 +141,11 @@ This document records the real symptoms, root causes, and permanent fixes discov
 - **Hardware Node:** `/sys/class/hw_power/interface/enable_charger` (`default all 0` = bypass ON, `default all 1` = normal charging). *Never use `enable_hiz` or `charge_enable_hz` — they disconnect USB power and drain the battery.*
 - **Fix:** Integrated into `runtime/hl_charge.sh` + `hl bypass` + `HonorBypassTile.apk` (`return.sh` restores stock charging on return to MagicOS). Background `TileService` toasts are suppressed on Android 16, so feedback lives inside the dialog UI.
 
-## 22. Honor Microphone Pre-Processing (`audio_effects.xml`)
-- **Root Cause:** Honor Audio HAL opens mics on the low-gain `self-algo-speaker-dmic` path expecting `honor_pre_processing` from `/odm/etc/audio/audio_effects.xml`, whereas Guest reads `/vendor/etc/audio/sku_crow/audio_effects.xml`.
-- **Fix:** `overlay_honor400/audio_effects_honor400.xml` (without AOSP-rejected `<stream type="default">` and without `music_helper`) is packaged in `system_ext.raw` and bind-mounted read-only over Guest `/vendor/etc/audio/sku_crow/audio_effects.xml` with `u:object_r:vendor_configs_file:s0`.
+## 22. Honor Microphone Pre-Processing (`audio_effects.xml` & `RECORD_SCENE`)
+- **Root Cause:** Honor Audio HAL opens mics on the low-gain `self-algo-speaker-dmic` path expecting `honor_pre_processing` from `/odm/etc/audio/audio_effects.xml`, whereas Guest reads `/vendor/etc/audio/sku_crow/audio_effects.xml`. Additionally, `libhonorprocessing_9.0.so` defaults to `<scene name="off">` (both `GAIN` and `IMEDIA` bypassed) unless `AudioSystem.setParameters("RECORD_SCENE=<scene>")` is sent — stock MagicOS sends this from `HnRecordingActivityMonitor`, which AOSP/LineageOS omits.
+- **Fix:**
+  - `overlay_honor400/audio_effects_honor400.xml` (without AOSP-rejected `<stream type="default">` and without `music_helper`) is packaged in `system_ext.raw` and bind-mounted read-only over Guest `/vendor/etc/audio/sku_crow/audio_effects.xml` with `u:object_r:vendor_configs_file:s0`.
+  - `patcher/guards/HonorGuestRecordScene.java` + `honor_guest_record_scene.py` (single top-level class, `1 class, 1 smali`) hook `RecordingActivityMonitor.<init>` to pre-warm `RECORD_SCENE=default` and `onRecordingConfigurationChanged` to dispatch `voice_message`, `video_message`, `karaoke`, `live_telecast`, or `default` per app (skipping self-managed apps like `com.hihonor.camera`). Note: the `.locals 0 → 1` patch is tailored to LineageOS and should be checked for conflicts on other ROMs.
 
 ## 23. 3-Mode 80 W SuperCharge Speed Control (`hl charge`)
 - **Calibrated Modes:**
@@ -211,3 +213,56 @@ This document records the real symptoms, root causes, and permanent fixes discov
   - `selinux_rules.txt` allows `system_server` access to `sysfs_touchscreen` and `dev_fingerprint`.
   - `HonorGuestFp.onAcquired(6, 1105)` calls `/dev/fingerprint` `FP_IOC_CMD_DISABLE_IRQ` (`0x6602`) to mask spurious `FINGER_UP` events and calls `PowerManagerInternal.setDozeOverrideFromDreamManager(3, 0, 0.0f, false)` (black `Display.STATE_DOZE`), restoring IRQ via `ENABLE_IRQ` (`0x6601`) on completion/cancel/error or a `1500 ms` safety timeout.
 - **Verified Overnight Idle:** ~0.27%/hr deep-sleep drain with 0 false triggers and 0 AVC denials (11 h test with radios off).
+
+## 36. Upgrading to MagicOS 11 (Android 17) & LineageOS 24.0 GSI
+- **Context:** Host updated to MagicOS `11.0.0.131` (Android 17, API 37, `sdk_full=37.0`, Kernel `5.15.194`) with LineageOS 24.0 EXT4 GSI (`arm64_buN4`). (Final Android 16 / MagicOS 10 / DFRoot baseline is archived on branch `magicos10-a16`, tag `v1.0-magicos10-a16`.)
+- **Toolchain:** `ANDROID_BUILD_TOOLS_VER=37.0.0`, `ANDROID_API=37.0` (`platforms/android-37.0/android.jar`), and integer `ANDROID_SDK_INT=37` for `--min-api` / `--target-sdk-version`.
+- **Key Fixes Ported:**
+  1. **Smali anchors (`patcher/build_overlays.py`):** Dual A16/A17 register layouts in `ReconcilePackageUtils.smali`, dynamic register matching in `PackageInfoUtils.smali`, `"warmUp": 29` in `ICameraService` check, and graceful skip when `ComputerEngine.isMicrogSigned` is absent in A17.
+  2. **`libsensorservice.so` (`scripts/patch_sensorservice.py`):** Dual `A16`/`A17` byte-pattern variants (`convertToSensorEvent` shifted on A17).
+  3. **`build_cam_shim.py`:** Filters optional `CAM_BINS` by existence (handles missing `dms.jar` on MagicOS 11) and checks `m_nat >= 49`.
+  4. **Universal GSI cleanup (`runtime/prepare.sh`):** Prefers `gapps/core/`, normalizes `test-keys` → `release-keys`, strips duplicate bundled GApps/microG/IMS payloads (`~300 MB` saved), adds `npumanager webapp` to `GSI_APEX_LIST`, and bumps `SYS_PATCH_SIG=v2` / `SEXT_SIG=v7`.
+  5. **Stale `orig_sdk_full` RescueParty guard (`runtime/switch.sh`):** Clears stale `host_backup/{orig_*,snap,host_vold.pid}` whenever Host `ro.build.fingerprint` changes (preventing `36.0` from being restored onto Android 17 Host).
+  6. **Fresh `apexdata` dirs (`runtime/prepare.sh`):** Pre-creates `$GDATA/misc/apexdata/{com.android.tethering/netstats,com.android.permission,com.android.wifi}` (`1000:1000`, `0700`) to avoid `NetworkStatsServiceInitializer` `IllegalStateException`.
+  7. **MagicOS 11 `HnCamera2` `NumberFormatException` (`scripts/patch_hncamera_res.py`):** `remap_colliding_priv_attrs()` remaps colliding Honor `0x0112xxxx` private framework attrs in `resources.arsc` into unused `0x01120fXX` slots.
+  8. **`HonorQtiIms` (`runtime/switch.sh`, `runtime/prepare.sh`):** Adds `persist.sys.phh.ims.caf=true` (deleted on return) and copies `libSurfaceUtil_jni.so`.
+  9. **MagicOS 11 in-place `hl back` `IDnsResolver` error (`runtime/return.sh`):** Refreshes `netd` (`ctl.stop netd` → `sleep 1` → `ctl.start netd`) before `ctl.start zygote`.
+  10. **Zero-data-loss `packages.xml` ABX migration:** System packages and shared system users can be migrated across differently signed GSIs via `abx2xml` → replace signing certs → `xml2abx` while leaving third-party apps and `15000+` UIDs untouched.
+
+## 37. Android 17 `zygote_next` Host/Guest Mismatch (App Launch Freezes & `SIG 35`)
+- **Symptom:** After upgrading to Android 17, KernelSU Next hung on its splash screen and the entire UI stuttered roughly every ~102 s (`crash_dump64` dumping `system_server` on `signal 35`).
+- **Root Cause:** Android 17's `NativeZygoteProcess` launches `zygote_next` over `/dev/socket/zygote_next` (`SOCK_SEQPACKET`) for native-only sandboxed services (e.g. Chromium-based browsers). Host MagicOS 11's `zygote_next` cannot see Guest `/data/app/...`, panics, and sends Guest `ActivityManager:procStart` into a massive `Connection refused` retry loop blocking all new app launches.
+- **Fix:**
+  - `native/zygote_exec.c`: Added `make_seqpacket_socket()` (`u:object_r:zygote_next_socket:s0`) and `--zygote-next` launcher mode.
+  - `runtime/switch.sh` & `hl_watchdogs.sh`: Stop/kill Host `zygote_next`, reset `zygote.zygote_next.server_ready=false`, and suppress Host respawn.
+  - `runtime/inner.sh`: Start Guest `zygote_next` via `setsid /system/bin/sh -c '/data/local/hlbin/zygote_exec --zygote-next; ...'` (non-session-leader child to avoid `setpgid(0,0)` `EPERM`) before `setenforce 1`.
+  - `runtime/return.sh`: Kill Guest `zygote_next`, remove `/dev/socket/zygote_next`, and delete `zygote.zygote_next.server_ready`.
+  - `runtime/selinux_rules.txt`: Added 6 minimal `native_app_zygote` / `zygote_next_socket` rules (prevents `EBADF` under `Enforcing`).
+
+## 38. Mobile Data Disabled After In-Place Upgrade (`mobile_data1=0`)
+- **Symptom:** Cellular voice/LTE showed `IN_SERVICE`, but mobile data never connected even with `settings get global mobile_data=1`.
+- **Root Cause:** Per-subscription `settings get global mobile_data1` remained `0` (`Data disallowed reasons: DATA_DISABLED`).
+- **Fix:** Run `cmd phone data enable` and `settings put global mobile_data1 1` inside Guest.
+
+## 39. Post-Upgrade UI Stutter, ART AOT Compilation & `vendor_location` AVC Spam
+- **Root Cause:** After clearing `dalvik-cache` during upgrade, apps ran in `status=verify` mode, and `vendor_location` spammed `avc: denied { find }` for `ISensorManager` (`u:object_r:fwk_sensor_hwservice:s0`) once per second.
+- **Fix:** Compile core UI packages with `cmd package compile -m speed -f` (`systemui`, `launcher3`, `settings`, `phone`, `gms`, `vending`) followed by `cmd package compile -m speed-profile -a`; add `allow vendor_location fwk_sensor_hwservice hwservice_manager { find }` to `runtime/selinux_rules.txt` (total 77 rules).
+
+## 40. KernelSU Next Second-Launch Spinner / `ANR` Deadlock (`ensure_app_storage.sh` `chmod a-w`)
+- **Symptom:** KernelSU Next opened normally right after boot (or after clearing cache), then hung on the spinner and triggered an `ANR` on subsequent launches.
+- **Root Cause:** `ensure_app_storage.sh` ran `find ... \( -name '*.apk' -o -name '*.jar' -o -name '*.dex' \) -perm -0200 -exec chmod a-w {} +` over `/data/user_de/0`, stripping the write bit (`0444`) from KernelSU Next's `libsu` DCL cache jar (`user_de/0/<pkg>/cache/main.jar`). On the next launch, `libsu` failed with `EACCES` without signaling its condition variable, deadlocking the UI thread.
+- **Fix:** Exclude `! -path '*/cache/main.jar'` in `runtime/prepare.sh`'s `ensure_app_storage.sh` generator.
+
+## 41. Background Watchdog, GPU Boost & Log-Noise Sweep (`RT_Monitor`, KGSL `0664`, `hl_watchdogs.sh`)
+- **Issues & Fixes:**
+  1. **102.4 s `hangdetect_userpet` `SIG 35` tombstone loop + `honor_hung_task` re-arm:** `/proc/hangdetect/userpet_disable=1` only suppresses panic, not `user_pet_bite()` dumping `system_server` every 102.4 s (`~3.4 MB` per dump), and Host `init.honor.debug.rc` re-enables `/sys/kernel/hungtask/*` on `sys.boot_completed=1`. Added `native/zygote_exec.c --kick-rt-monitor [secs]` (`ioctl("/dev/RT_Monitor", 0x8004700aUL, 150)`), kicked from `switch.sh`, `hl_watchdogs.sh`, and `inner.sh`'s `boot_completed` watcher (which also re-disarms `hungtask`).
+  2. **Broken Adreno GPU boost (`ANDR-PERF-UTIL` flood):** `/sys/class/kgsl/kgsl-3d0/min_pwrlevel` was `0644 system:system`, and `perf-hal` (`gid=1000`, `dontaudit dac_override`) could not write it. `switch.sh` sets `chmod 0664` (clean DAC write via existing `system` group) and `return.sh` restores `0644`.
+  3. **Noisy `log.tag.*` & watchdog CPU overhead:** Silenced `sensors`, `aptouch_daemon`, `android.system.suspend-service` (`W`), and `afehal` (`S`) in memory (restored on return). Extracted `hl_watchdogs` into `$BACKUP/hl_watchdogs.sh` using a single-pass `getprop | awk` hash lookup (`~0.2%` CPU instead of spawning ~38 `getprop` forks per tick).
+  4. **Diagnostics:** Added `WATCHDOG, GPU BOOST & DISPLAY` summary to `hl power`.
+
+## 42. KernelSU Next `v3.5.0` (`uapi: 7`) + Sesame Root & SUSFS `create_gate` Linux 5.15 `AP_S_PANIC` Fix
+- **Context:** MagicOS 11 (Android 17) temp root switched to **[Sesame Root](https://github.com/Haoyu-UT/sesame-root)** with KernelSU Next `v3.5.0` (`uapi: 7`). Because spoofed manager package names change across updates, `runtime/prepare.sh` now scans both `$GDATA/app/*/*/lib/arm64/libksud.so` and `$GDATA/app/*/lib/arm64/libksud.so` dynamically to apply `patch_ksud_guest_ns` and clear `user_de/0/<pkg>/cache/main.jar`.
+- **Upstream `v3.5.0` `susfs_guard_lkm` Panic on `<6.13` Kernels:**
+  - **Symptom:** Opening the KSU Next manager in Guest triggered a `null_pointer` `AP_S_PANIC` inside `mnt_want_write+0x18` ← `susfs_create_vfs_lock` ← `create_wrap_mkdirat` (`x0=0`).
+  - **Root Cause:** `v3.5.0` `susfs_create_vfs.c` types `filename_parentat()` as `struct filename *` (Linux `6.13+` ABI). On Linux `5.15`, returning a 32-bit `int` error (`-EACCES` → `0x00000000fffffff3`) bypasses `IS_ERR()` and passes `NULL` to `mnt_want_write()`.
+  - **Fix (`runtime/switch.sh`):** On `<6.13` kernels (`5.*|6.[0-9]|6.1[0-2]`), extract the embedded module with `ksud debug extract-binary` and load it via `ksud insmod <ko> fail_layer=7` to skip only the faulty `create_gate` layer (`SUSFS_L_CREATE_GATE=6`, `id+1=7`), keeping all other SUSFS layers active and refusing to fall back to bare `ksud susfs load`.

@@ -26,9 +26,9 @@ Derived from the OneOS container guard pattern and bundled directly in `patcher/
 
 Additionally, `patcher/honor_storage_guards.py` strips destructive `IVold`, `AndroidKeyStoreMaintenance`, and bulk `IInstalld` calls while allowing per-app `Installer.smali` RPCs strictly to the isolated Guest `hlinstld` (`installd_patched`), and `patcher/build_overlays.py` NOPs out `ISecretkeeper.deleteAll()`.
 
-### 2. Guest Local Lock & Honor 400 Optical UDFPS (3 Patchers + 2 Java Helpers)
+### 2. Guest Local Lock, Honor 400 Optical UDFPS & Record Scene (4 Patchers + 3 Java Helpers)
 - **`guest_local_lock.py` + `OneOSGuestLock.java`:**
-  Provides isolated Guest PIN/pattern/password lock without touching Host `User 0` Gatekeeper. Calls `LockPatternUtils.invalidateCredentialTypeCache()V` when `LockSettingsService.invalidateCredentialTypeCaches(I)V` is absent (Android 16 / LineageOS 23.2).
+  Provides isolated Guest PIN/pattern/password lock without touching Host `User 0` Gatekeeper. Calls `LockPatternUtils.invalidateCredentialTypeCache()V` when `LockSettingsService.invalidateCredentialTypeCaches(I)V` is absent (Android 16/17 / LineageOS 23.2–24.0).
 - **`honor_guest_fp.py` + `HonorGuestFp.java`:**
   - Isolates Gatekeeper HAT generation on `UID 90` via `IGateKeeperService$Stub.asInterface(b)` reflection.
   - Redirects `HidlToAidlSessionAdapter` active group to `gid=90` (`/data/vendor_de/90/fpdata`).
@@ -36,6 +36,8 @@ Additionally, `patcher/honor_storage_guards.py` strips destructive `IVold`, `And
   - Implements black-DOZE screen-off optical UDFPS by masking spurious `FINGER_UP` events via `/dev/fingerprint` `FP_IOC_CMD_DISABLE_IRQ` (`0x6602`) / `ENABLE_IRQ` (`0x6601`) and `PowerManagerInternal.setDozeOverrideFromDreamManager(3, 0, 0.0f, false)` with a `1500 ms` safety timeout.
 - **`guest_fp_own_cleanup.py`:**
   Uses the `oneos_guest_fp_own` marker file so Guest may clean up **only** its own `gid=90` fingerprint templates while keeping Host `User 0` intact.
+- **`honor_guest_record_scene.py` + `HonorGuestRecordScene.java`:**
+  Dispatches `AudioSystem.setParameters("RECORD_SCENE=<scene>")` asynchronously from `RecordingActivityMonitor` (pre-warming `default` 3 s after boot, and choosing `voice_message`, `video_message`, `karaoke`, `live_telecast`, or `default` per app while skipping self-managed recorders like `com.hihonor.camera`) so `libhonorprocessing_9.0.so` exits `scene="off"` bypass and enables IMEDIA AGC/DRC/beamforming.
 
 ## Java → Smali Rule
-`OneOSGuestLock.java` and `HonorGuestFp.java` must each remain a **single top-level class with no inner classes or lambdas**. `patcher/build_overlays.py` (`compile_java_to_smali`) compiles them at build time with a fail-closed **`1 class, 1 smali`** check under `work/compiled_smali/`. Generated `.smali` files are never committed to Git.
+`OneOSGuestLock.java`, `HonorGuestFp.java`, and `HonorGuestRecordScene.java` must each remain a **single top-level class with no inner classes or lambdas**. `patcher/build_overlays.py` (`compile_java_to_smali`) compiles them at build time with a fail-closed **`1 class, 1 smali`** check under `work/compiled_smali/`. Generated `.smali` files are never committed to Git.

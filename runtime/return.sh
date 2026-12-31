@@ -1,10 +1,11 @@
 #!/system/bin/sh
-# honorlineage return.sh — Safe return from LineageOS 23.2 back to MagicOS 10.
+# honorlineage return.sh — Safe return from LineageOS GSI back to MagicOS host.
 # Default mode: clean reboot after restoring host persistent_properties, KSU allowlist,
 # and SELinux (100% deterministic). Experimental in-place return is opt-in (HL_RETURN_INPLACE=1).
 set -u
 
 STAGE="${HL_STAGE:-/data/local/tmp/honorlineage}"
+GDATA="${HL_DATA_DIR:-$STAGE/data}"
 RT="${HL_RT:-$STAGE/runtime}"
 BACKUP="$STAGE/host_backup"
 LOG="$STAGE/return.log"
@@ -49,9 +50,13 @@ acquire_lock
 # Preserve Guest (uid >= 15000) KernelSU Next root profiles before MagicOS restarts:
 # KernelSU's kernel-side prune_allowlist deletes Guest UIDs when Host packages.list is active.
 save_guest_ksu_profiles() {
+  if [ "$GDATA" != "$STAGE/data" ]; then
+    say "Non-default HL_DATA_DIR=$GDATA; skipping real guest_ksu_profiles save"
+    return 0
+  fi
   local ksud="${KSU_BIN:-/data/adb/ksu/bin/ksud}"
   [ -x "$ksud" ] || ksud="/data/adb/ksud"
-  local plist="$STAGE/data/system/packages.list"
+  local plist="$GDATA/system/packages.list"
   local allowlist="/data/adb/ksu/.allowlist"
   local pdir="$STAGE/guest_ksu_profiles"
   local tmpdir="$pdir.tmp"
@@ -166,6 +171,11 @@ restore_host_files() {
   restore_orig_prop log.tag.PAL orig_log_pal ""
   restore_orig_prop log.tag.ALS_UD_ALGO orig_log_als_ud ""
   restore_orig_prop log.tag.sensors-hal orig_log_sensors_hal ""
+  restore_orig_prop log.tag.sensors orig_log_sensors ""
+  restore_orig_prop log.tag.aptouch_daemon orig_log_aptouch ""
+  restore_orig_prop log.tag.android.system.suspend-service orig_log_suspend ""
+  restore_orig_prop log.tag.afehal orig_log_afehal ""
+  [ -e /sys/class/kgsl/kgsl-3d0/min_pwrlevel ] && chmod 0644 /sys/class/kgsl/kgsl-3d0/min_pwrlevel 2>/dev/null || true
   restore_orig_prop ro.product.brand_for_attestation orig_att_brand ""
   restore_orig_prop ro.product.device_for_attestation orig_att_device ""
   restore_orig_prop ro.product.name_for_attestation orig_att_name ""
@@ -185,7 +195,7 @@ restore_host_files() {
     cat "$BACKUP/orig_udfp_enable" > /sys/touchscreen/udfp_enable 2>/dev/null || true
   fi
   [ -x "$RP" ] && "$RP" --delete qemu.hw.mainkeys 2>/dev/null || true
-  for p in persist.dbg.ims_volte_enable persist.dbg.volte_avail_ovr persist.dbg.vt_avail_ovr persist.dbg.wfc_avail_ovr persist.vendor.camera.privapp.list; do
+  for p in persist.dbg.ims_volte_enable persist.dbg.volte_avail_ovr persist.dbg.vt_avail_ovr persist.dbg.wfc_avail_ovr persist.sys.phh.ims.caf persist.vendor.camera.privapp.list ro.com.google.gmsversion zygote.zygote_next.server_ready; do
     [ -x "$RP" ] && "$RP" --delete "$p" 2>/dev/null || true
   done
   if [ -e /proc/susfs_hide_mounts ] || [ -f "$BACKUP/susfs_loaded_by_hl" ]; then
@@ -246,10 +256,10 @@ clean_reboot() {
   exit 0
 }
 
-say "Starting return to MagicOS 10 (inplace=${HL_RETURN_INPLACE:-0}, guest_only=${HL_GUEST_ONLY:-0})..."
+say "Starting return to MagicOS (inplace=${HL_RETURN_INPLACE:-0}, guest_only=${HL_GUEST_ONLY:-0}, data=$GDATA)..."
 mkdir -p "$BACKUP"
 touch "$BACKUP/planned_exit"
-rm -f "$BACKUP/session_active" "$STAGE/data/guest_audio.flag" "$STAGE/data/guest_camera.flag" "$STAGE/data/guest_media.flag"
+rm -f "$BACKUP/session_active" "$GDATA/guest_audio.flag" "$GDATA/guest_camera.flag" "$GDATA/guest_media.flag"
 
 # 1. Fast single-pass kill of Guest processes & watchdogs (<1s, zero false positives on Host HALs/kthreads)
 HOST_ROOT_INO=$(stat -L -c '%d:%i' /proc/1/root 2>/dev/null || echo "")
@@ -271,12 +281,14 @@ kill_guest_batch() {
 }
 
 _helper_pids=""
-for _hp in $(ps -A -o PID,ARGS 2>/dev/null | grep -E 'hl_watchdogs|hl_logcat|hl_session|honorlineage/data/inner\.sh|guest_logcat\.log|zygote_exec|zygisk-ns64|zygiskd64|hlinstld|gvld' | grep -v grep | awk '{print $1}'); do
+for _hp in $(ps -A -o PID,ARGS 2>/dev/null | grep -E 'hl_watchdogs|hl_logcat|hl_session|honorlineage/data[^/]*/inner\.sh|guest_logcat\.log|zygote_exec|zygote_next|zygisk-ns64|zygiskd64|hlinstld|gvld' | grep -v grep | awk '{print $1}'); do
   [ "$_hp" = "1" ] || [ "$_hp" = "2" ] || [ "$_hp" = "$$" ] || [ "$_hp" = "$PPID" ] || [ "$_hp" = "$ORIG_VOLD" ] && continue
   case "$ADBD_PIDS" in *" $_hp "*) continue ;; esac
   _helper_pids="$_helper_pids $_hp"
 done
 [ -n "$_helper_pids" ] && kill -9 $_helper_pids 2>/dev/null || true
+kill -9 $(pidof zygote_next 2>/dev/null) 2>/dev/null || true
+rm -f /dev/socket/zygote_next 2>/dev/null || true
 kill_guest_batch "pass 1"
 sleep 1
 
@@ -316,7 +328,7 @@ if [ "${HL_GUEST_ONLY:-0}" = "1" ]; then
   exit 0
 fi
 
-# 3. Default safe path: clean reboot back to 100% stock MagicOS 10
+# 3. Default safe path: clean reboot back to 100% stock MagicOS host
 if [ "${HL_RETURN_INPLACE:-0}" != "1" ]; then
   clean_reboot "default safe reboot return"
 fi
@@ -333,7 +345,7 @@ if grep -q "$STAGE/" /proc/self/mountinfo 2>/dev/null; then
   clean_reboot "stage mounts still present"
 fi
 
-say "In-place Gate A passed. Restarting MagicOS 10 framework..."
+say "In-place Gate A passed. Restarting MagicOS framework..."
 setprop ctl.restart vendor.qti.hardware.display.composer 2>/dev/null || true
 sleep 1
 setprop ctl.start surfaceflinger 2>/dev/null || true
@@ -347,13 +359,18 @@ setprop ctl.start wificond 2>/dev/null || true
 for svc in dubaid hiview distributedfiledaemon hwpged powerlogd emcomd iGraphicsservice qsguard hisecd traced traced_probes incidentd inotifywait vendor.honor.hwhiview hwhiview-hal-1-0 virtualcamera-hal-service face_hal vendor.qcc-vendor qccsyshal@1.2-service vendor.qwesd aoservice hw_diag_server mdlogserviceaidl distributed_net aiservice hwupdate-hal-1-0 kds-hal-1-0; do
   setprop ctl.start "$svc" 2>/dev/null || true
 done
-sleep 2
+# Refresh host netd cleanly so MagicOS 11 ConnectivityService gets a fresh IDnsResolver
+# (avoids UnsupportedOperationException: Already called by AID_SYSTEM on in-place return).
+setprop ctl.stop netd 2>/dev/null || true
+sleep 1
+setprop ctl.start netd 2>/dev/null || true
+sleep 1
 setprop ctl.start zygote 2>/dev/null || true
 
 i=0
 while [ $i -lt 45 ]; do
   if pidof system_server >/dev/null 2>&1; then
-    say "MagicOS 10 system_server restored in-place (pid=$(pidof system_server))."
+    say "MagicOS system_server restored in-place (pid=$(pidof system_server))."
     j=0
     while [ $j -lt 20 ]; do
       [ "$(getprop service.bootanim.exit 2>/dev/null)" = "1" ] && break
@@ -369,4 +386,4 @@ while [ $i -lt 45 ]; do
   i=$((i + 1))
 done
 
-clean_reboot "MagicOS 10 system_server did not start within 45s"
+clean_reboot "MagicOS system_server did not start within 45s"

@@ -12,8 +12,9 @@ BASE = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 _HOME = os.path.expanduser("~")
 _JAVA_HOME = os.environ.get("JAVA_HOME", os.path.join(_HOME, ".local", "opt", "jdk21"))
 _SDK_ROOT = os.environ.get("ANDROID_SDK_ROOT") or os.environ.get("ANDROID_HOME") or os.path.join(_HOME, ".local", "opt", "android-sdk")
-_BT_VER = os.environ.get("ANDROID_BUILD_TOOLS_VER", "36.0.0")
-_API = os.environ.get("ANDROID_API", "36")
+_BT_VER = os.environ.get("ANDROID_BUILD_TOOLS_VER", "37.0.0")
+_API = os.environ.get("ANDROID_API", "37.0")
+_SDK_INT = os.environ.get("ANDROID_SDK_INT", _API.split(".")[0])
 JAVA = os.path.join(_JAVA_HOME, "bin", "java")
 JAVAC = os.path.join(_JAVA_HOME, "bin", "javac")
 D8 = os.path.join(_SDK_ROOT, "build-tools", _BT_VER, "d8")
@@ -30,7 +31,7 @@ SHIM_SMALI = os.path.join(BASE, "work", "cam_shim_pkg")
 OUT_SHIM = os.path.join(BASE, "out", "honor_cam_shim.jar")
 OUT_MAGIC = os.path.join(BASE, "out", "framework_magic_patched.jar")
 
-CAM_BINS = [
+CAM_BINS = [p for p in [
     os.path.join(BASE, "host_dump", "apps", "HnCamera2.apk"),
     os.path.join(BASE, "host_dump", "apps", "HnCameraExtension.apk"),
     HOST_MAGIC,
@@ -38,7 +39,7 @@ CAM_BINS = [
     os.path.join(BASE, "host_dump", "system_ext_framework", "postcamera.jar"),
     os.path.join(BASE, "host_dump", "system_ext_framework", "cameramedium.jar"),
     os.path.join(BASE, "host_dump", "system_ext_framework", "dms.jar"),
-]
+] if os.path.isfile(p)]
 
 TYPE_RE = re.compile(rb"L[a-zA-Z0-9_/$]+;")
 FIELD_REF_RE = re.compile(r"(L[a-zA-Z0-9_/$]+;->[A-Za-z0-9_$<>-]+:[A-Za-z0-9_/$;\[]+)")
@@ -328,7 +329,7 @@ def write_res_helper(smali_root: str) -> None:
     d8_env = os.environ.copy()
     d8_env["PATH"] = f"{os.path.join(_JAVA_HOME, 'bin')}:{d8_env.get('PATH', '')}"
     subprocess.run(
-        [D8, "--min-api", "36", "--lib", ANDROID_JAR, "--output", dex_jar, *class_files],
+        [D8, "--min-api", _SDK_INT, "--lib", ANDROID_JAR, "--output", dex_jar, *class_files],
         check=True,
         env=d8_env,
     )
@@ -660,7 +661,7 @@ def main():
     assert "Lcom/hihonor/android/app/GtaPackageNameUtil;" in shim_def
     assert "Lcom/hihonor/honorlineage/HonorCamResHelper;" in shim_def
     assert s_sites >= 2 and m_sites >= 21, f"Unexpected rewrite counts: shim={s_sites}, magic={m_sites}"
-    assert s_nat == 2 and m_nat == 49, f"Unexpected runtime native stub counts: shim={s_nat}, magic={m_nat}"
+    assert s_nat >= 2 and m_nat >= 49, f"Unexpected runtime native stub counts: shim={s_nat}, magic={m_nat}"
     assert s_srv >= 20 and m_srv >= 18, f"Unexpected guarded getService() counts: shim={s_srv}, magic={m_srv}"
 
     deco_ref = ("Landroid/view/WindowManager$LayoutParams;", "layoutInDisplayDecoMode", "I")

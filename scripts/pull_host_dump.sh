@@ -31,6 +31,7 @@ pull_req /system/framework/services.jar "$DUMP/framework/services.jar"
 pull_req /system/framework/framework.jar "$DUMP/framework/framework.jar"
 pull_req /system/framework/framework-magic.jar "$DUMP/framework/framework-magic.jar"
 pull_opt /system/framework/framework-res-hnext.apk "$DUMP/framework/framework-res-hnext.apk"
+pull_opt /system/framework/servicehost.jar "$DUMP/framework/servicehost.jar"
 pull_opt /system/framework/telephony-common.jar "$DUMP/framework/telephony-common.jar"
 pull_opt /system/framework/ims-common.jar "$DUMP/framework/ims-common.jar"
 pull_opt /system/framework/camera.extensions.honor.impl.jar "$DUMP/framework/camera.extensions.honor.impl.jar"
@@ -55,6 +56,8 @@ pull_opt /system/lib64/libcamera_metadata.so "$DUMP/native/libcamera_metadata.so
 pull_opt /system/bin/installd "$DUMP/native/installd"
 pull_opt /system/bin/vold "$DUMP/native/vold"
 pull_opt /system/bin/cameraserver "$DUMP/native/cameraserver"
+pull_opt /system/lib64/libsensorservice.so "$DUMP/native/libsensorservice.so"
+pull_opt /system/lib64/libstagefright.so "$DUMP/native/libstagefright.so"
 
 # Config & permission XMLs
 pull_req /vendor/etc/media_codecs_crow_v0.xml "$DUMP/etc/media_codecs_crow_v0.xml"

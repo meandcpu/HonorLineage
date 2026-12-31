@@ -1,20 +1,23 @@
 # Installation & Daily Usage Guide
 
-This guide is written step by step so even readers with minimal developer experience can build and run LineageOS 23.2 on a **Honor 400 (`DNY-NX9`)** running **MagicOS 10.0.0.208**.
+This guide is written step by step so even readers with minimal developer experience can build and run LineageOS 24.0 on a **Honor 400 (`DNY-NX9`)** running **MagicOS 11 (`11.0.0.131`)**.
+
+> [!NOTE]
+> Still on **MagicOS 10 (`10.0.0.208`) / Android 16 / DFRoot**? Use the archived **[`magicos10-a16` branch](https://github.com/pl44typus/HonorLineage/tree/magicos10-a16)** (`v1.0-magicos10-a16`).
 
 > [!WARNING]
 > **Read the Safety Rules (Section 7) before running anything.** Always keep your Host MagicOS screen lock and automatic OTA updates **disabled**.
 
 ---
 
-## 1. Phone Prerequisites (Host MagicOS 10)
-1. **Confirm model & firmware:** Settings → About phone → `DNY-NX9`, MagicOS `10.0.0.208` (Android 16).
+## 1. Phone Prerequisites (Host MagicOS 11)
+1. **Confirm model & firmware:** Settings → About phone → `DNY-NX9`, MagicOS `11.0.0.131` (Android 17, API 37).
 2. **Disable Host screen lock:** Remove PIN, pattern, password, and fingerprint on MagicOS. *(You will set your own isolated PIN/pattern/fingerprint inside LineageOS later — Host stays unlocked and untouched.)*
 3. **Disable MagicOS automatic OTA updates:** System & updates → Software update → Settings → turn off auto-download/auto-update.
 4. **Developer Options:**
    - Enable **USB debugging**.
    - Enable **Allow ADB debugging in charge only mode** so ADB stays connected during Guest ↔ Host transitions without asking for USB mode.
-5. **Obtain temporary root:** Activate **[DFRoot](https://github.com/diabl0w/DFRoot)** + **[KernelSU Next](https://github.com/KernelSU-Next/KernelSU-Next)** temp root.
+5. **Obtain temporary root:** Activate **[Sesame Root](https://github.com/Haoyu-UT/sesame-root)** + **[KernelSU Next](https://github.com/KernelSU-Next/KernelSU-Next)** (`v3.5.0`, `uapi: 7`) temp root.
 6. **Keep Host MagicOS vanilla:** Disable any KernelSU modules on Host MagicOS. Do not install system-modifying modules on the Host side. (Optionally install **Termux** on Host for convenient menu control.)
 
 ---
@@ -31,8 +34,8 @@ Install these tools inside your Linux environment:
 
 - **JDK 21** (`java`, `javac`, `keytool`)
 - **Android SDK** with:
-  - `platforms;android-36` (`android.jar`)
-  - `build-tools;36.0.0` (`aapt2`, `d8`, `zipalign`, `apksigner`)
+  - `platforms;android-37.0` (`android.jar` — note the dotted directory name; integer SDK flags use `ANDROID_SDK_INT=37`)
+  - `build-tools;37.0.0` (`aapt2`, `d8`, `zipalign`, `apksigner`)
   - **Android NDK** (e.g., `ndk;30.0.16248370` or another recent NDK with `aarch64-linux-android*-clang`)
 - **`apktool.jar`** (download from the official Apktool releases and place it at `tools/patch/apktool.jar`, or export `APKTOOL_JAR=/path/to/apktool.jar`)
 - **System packages:** `python3`, `adb` (`android-tools`), `e2fsprogs` (`debugfs`), and `simg2img` (if converting a sparse `.img` GSI)
@@ -40,7 +43,8 @@ Install these tools inside your Linux environment:
 Default lookup paths in `scripts/toolchain.env` (override any variable if your setup differs):
 - `JAVA_HOME`: `~/.local/opt/jdk21`, `/usr/lib/jvm/java-21-openjdk`, or auto-detected from `javac` on `PATH`
 - `ANDROID_SDK_ROOT`: `~/.local/opt/android-sdk` or `~/Android/Sdk`
-- `ANDROID_BUILD_TOOLS_VER`: prefers `36.0.0` or highest installed version
+- `ANDROID_BUILD_TOOLS_VER`: prefers `37.0.0` or highest installed version
+- `ANDROID_API` / `ANDROID_SDK_INT`: defaults to `37.0` / `37`
 - `ANDROID_NDK_HOME`: auto-picks highest version under `$ANDROID_SDK_ROOT/ndk/`
 - `APKTOOL_JAR`: `./tools/patch/apktool.jar`
 
@@ -48,12 +52,12 @@ A debug signing keystore (`~/.android/debug.keystore`) is generated automaticall
 
 ---
 
-## 3. Obtain a LineageOS 23.2 GSI
-1. Download a **LineageOS 23.2 (Android 16, API 36) ARM64 A/B Vanilla EXT4 GSI** image from a trusted community source.
+## 3. Obtain a LineageOS 24.0 GSI
+1. Download a **LineageOS 24.0 (Android 17, API 37) ARM64 A/B EXT4 GSI** image from a trusted community source (Vanilla is cleanest; universal GSIs with bundled GApps/microG/IMS payloads are also stripped cleanly by `prepare.sh` during `system.raw` baking).
 2. Extract the archive so you have the `.img` file, and place it inside the `gsi/` folder of this repo:
    ```bash
    mkdir -p gsi
-   mv /path/to/LineageOS-23.2-*.img gsi/
+   mv /path/to/lineage-24.0-*.img gsi/
    ```
 3. You can either leave it as `gsi/*.img` (and `./build.sh` will automatically convert sparse images with `simg2img` or symlink raw EXT4 images to `gsi/system.raw`), or name it `gsi/system.raw` directly.
 
@@ -113,7 +117,7 @@ Connect your temp-rooted Honor 400 via USB and run:
 
 This verifies `out/manifest.sha256` on both PC and device, pushes `runtime/`, `out/`, `config.env`, `gsi/system.raw`, and (if enabled and present) `gapps/core/` or `microg/`, then installs `/data/adb/ksu/bin/hl`.
 
-Now boot LineageOS 23.2:
+Now boot LineageOS 24.0:
 ```bash
 adb shell "su -c 'hl up'"
 ```
@@ -141,10 +145,10 @@ adb shell "su -c 'hl logs'"
 
 ## 7. Critical Safety Rules & Recovery
 1. **Never run `ksud susfs unload`.** Unloading `susfs_guard_lkm` while a daemon like `port-bridge` sleeps inside a hooked syscall triggers a delayed `IABT` kernel panic (`AP_S_PANIC`). `hl back` safely disarms `/proc/susfs_*` rules and leaves the module in pass-through mode.
-2. **Wait for `hl back` to finish before calling `hl up`.** Check `hl status` until it reports `MagicOS 10 (host)` before switching back to LineageOS.
+2. **Wait for `hl back` to finish before calling `hl up`.** Check `hl status` until it reports `MagicOS 11 (host)` before switching back to LineageOS.
 3. **Never run global `mount --make-rprivate /` or `ksud soft-reboot`.**
 4. **Always use `hl` to switch OSes.** It sets a sterile `/init.environ.rc` environment (`ASEC_MOUNTPOINT=/mnt/asec`) and strips Termux's `PATH`/`LD_PRELOAD` so `hlinstld` does not crash.
-5. **Instant recovery:** If anything ever looks stuck or wrong, simply **reboot the phone** (`adb reboot` or hold Power). Temporary root resets and your phone boots cleanly into 100% stock MagicOS 10.
+5. **Instant recovery:** If anything ever looks stuck or wrong, simply **reboot the phone** (`adb reboot` or hold Power). Temporary root resets and your phone boots cleanly into 100% stock MagicOS 11.
 6. **Updating scripts/overlays without re-pushing the GSI:**
    ```bash
    ./deploy.sh --skip-gsi

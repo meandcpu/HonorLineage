@@ -1,11 +1,13 @@
 #!/system/bin/sh
-# honorlineage switch.sh — Hardened Honor 400 (DNY-NX9) host -> LineageOS 23.2 handoff.
+# honorlineage switch.sh — Hardened Honor 400 (DNY-NX9) host -> LineageOS GSI handoff.
 # Strictly fail-closed: enforces disabled screen lock, verifies SHA-256 manifest,
 # stops update_engine + host Zygisk, snapshots host credentials & KSU allowlist after
 # host zygote stops, escapes cgroups for watchdogs, and suppresses host zygote respawn.
 set -u
 
 STAGE="${HL_STAGE:-/data/local/tmp/honorlineage}"
+GDATA="${HL_DATA_DIR:-$STAGE/data}"
+export HL_DATA_DIR="$GDATA"
 OUT="$STAGE/out"
 RT="$STAGE/runtime"
 BACKUP="$STAGE/host_backup"
@@ -66,6 +68,17 @@ if [ -n "$CUR_BOOT_ID" ] && [ "$CUR_BOOT_ID" != "$OLD_BOOT_ID" ]; then
   rm -f "$BACKUP/session_active" "$BACKUP/susfs_loaded_by_hl" "$BACKUP/planned_exit"
 fi
 
+# Clear stale host_backup/orig_* and snap/ if the Host OS itself changed (e.g. MagicOS 10 -> 11 OTA)
+if [ "${HL_FROM_RELOAD:-0}" != "1" ] && [ ! -f "$BACKUP/session_active" ]; then
+  _cur_host_fp=$(getprop ro.build.fingerprint 2>/dev/null || echo "")
+  _old_host_fp=$(cat "$BACKUP/host_build_fp" 2>/dev/null || echo "")
+  if [ -n "$_cur_host_fp" ] && [ "$_cur_host_fp" != "$_old_host_fp" ]; then
+    say "Host OS changed (${_old_host_fp:-unset} -> $_cur_host_fp); clearing stale host_backup/orig_* and snap/"
+    rm -rf "$BACKUP"/orig_* "$BACKUP/snap" "$BACKUP/host_vold.pid"
+    printf '%s\n' "$_cur_host_fp" > "$BACKUP/host_build_fp"
+  fi
+fi
+
 # 1. Strict screen-lock check: refuse if ANY PIN/pattern/password is enrolled!
 # (Accepts both None and Swipe where CredentialType is NONE and PasswordHandleCount is 0.)
 # During direct Guest-to-Guest reload (HL_FROM_RELOAD=1) host system_server is already down.
@@ -97,6 +110,10 @@ if [ -w /proc/hangdetect/userpet_disable ]; then
 fi
 [ -w /sys/kernel/hungtask/ctl_hung_task_panic ] && echo off > /sys/kernel/hungtask/ctl_hung_task_panic 2>/dev/null || true
 [ -w /sys/kernel/hungtask/enable ] && echo off > /sys/kernel/hungtask/enable 2>/dev/null || true
+if [ -x "$OUT/zygote_exec" ] && [ -e /dev/RT_Monitor ]; then
+  "$OUT/zygote_exec" --kick-rt-monitor 150 2>/dev/null || true
+  say "Kicked /dev/RT_Monitor (timeout=150s)"
+fi
 
 # 3. Run prepare.sh (includes fail-closed SHA-256 manifest & host-mount checks; restores SELinux on failure)
 say "Running prepare.sh..."
@@ -132,6 +149,7 @@ save_orig_prop() {
     printf 'UNSET\n' > "$BACKUP/$fname"
   fi
 }
+save_orig_prop ro.build.version.sdk_full orig_sdk_full
 save_orig_prop ro.telephony.default_network orig_default_network
 save_orig_prop ro.surface_flinger.set_touch_timer_ms orig_sf_touch_timer
 save_orig_prop ro.surface_flinger.set_idle_timer_ms orig_sf_idle_timer
@@ -149,6 +167,10 @@ save_orig_prop log.tag.AGM orig_log_agm
 save_orig_prop log.tag.PAL orig_log_pal
 save_orig_prop log.tag.ALS_UD_ALGO orig_log_als_ud
 save_orig_prop log.tag.sensors-hal orig_log_sensors_hal
+save_orig_prop log.tag.sensors orig_log_sensors
+save_orig_prop log.tag.aptouch_daemon orig_log_aptouch
+save_orig_prop log.tag.android.system.suspend-service orig_log_suspend
+save_orig_prop log.tag.afehal orig_log_afehal
 save_orig_prop ro.product.brand_for_attestation orig_att_brand
 save_orig_prop ro.product.device_for_attestation orig_att_device
 save_orig_prop ro.product.name_for_attestation orig_att_name
@@ -182,6 +204,12 @@ fi
 "$RP" -n log.tag.PAL W 2>/dev/null || true
 "$RP" -n log.tag.ALS_UD_ALGO W 2>/dev/null || true
 "$RP" -n log.tag.sensors-hal W 2>/dev/null || true
+"$RP" -n log.tag.sensors W 2>/dev/null || true
+"$RP" -n log.tag.aptouch_daemon W 2>/dev/null || true
+"$RP" -n log.tag.android.system.suspend-service W 2>/dev/null || true
+"$RP" -n log.tag.afehal S 2>/dev/null || true
+# Allow perf-hal-service (uid=0, gid_list includes 1000=system, dontaudit dac_override) to write KGSL min_pwrlevel
+[ -e /sys/class/kgsl/kgsl-3d0/min_pwrlevel ] && chmod 0664 /sys/class/kgsl/kgsl-3d0/min_pwrlevel 2>/dev/null || true
 _att_brand=$(getprop ro.product.brand 2>/dev/null); [ -n "$_att_brand" ] || _att_brand="HONOR"
 _att_device=$(getprop ro.product.device 2>/dev/null); [ -n "$_att_device" ] || _att_device="HNDNYX"
 _att_name=$(getprop ro.product.name 2>/dev/null); [ -n "$_att_name" ] || _att_name="DNY-NX9"
@@ -201,12 +229,17 @@ if [ "${HL_ENABLE_IMS:-0}" = "1" ]; then
   "$RP" -n persist.dbg.volte_avail_ovr 1 2>/dev/null || true
   "$RP" -n persist.dbg.vt_avail_ovr 1 2>/dev/null || true
   "$RP" -n persist.dbg.wfc_avail_ovr 1 2>/dev/null || true
+  "$RP" -n persist.sys.phh.ims.caf true 2>/dev/null || true
 fi
 if [ "${HL_ENABLE_HNCAMERA:-0}" = "1" ]; then
   "$RP" -n persist.vendor.camera.privapp.list "com.hihonor.camera,com.hihonor.cameraextension" 2>/dev/null || true
 fi
 if [ "${HL_GMS_MODE:-}" = "gapps" ]; then
-  "$RP" -n ro.com.google.gmsversion 16_202505 2>/dev/null || true
+  if [ "$(getprop ro.build.version.sdk 2>/dev/null)" = "37" ]; then
+    "$RP" -n ro.com.google.gmsversion 17_202612 2>/dev/null || true
+  else
+    "$RP" -n ro.com.google.gmsversion 16_202505 2>/dev/null || true
+  fi
   "$RP" -n ro.opa.eligible_device true 2>/dev/null || true
 fi
 
@@ -234,31 +267,33 @@ HL_GUEST_CAMERA="${HL_GUEST_CAMERA:-1}"
 HL_GUEST_MEDIA="${HL_GUEST_MEDIA:-1}"
 say "Stopping host framework (guest_audio=$HL_GUEST_AUDIO guest_camera=$HL_GUEST_CAMERA guest_media=$HL_GUEST_MEDIA)..."
 setprop ctl.stop zygote 2>/dev/null || true
+setprop ctl.stop zygote_next 2>/dev/null || true
+"$RP" -n zygote.zygote_next.server_ready false 2>/dev/null || true
 setprop ctl.stop wificond 2>/dev/null || true
 setprop ctl.stop surfaceflinger 2>/dev/null || true
 setprop ctl.stop AGPService 2>/dev/null || true
 setprop ctl.stop rendercomposer 2>/dev/null || true
 if [ "$HL_GUEST_AUDIO" = "1" ]; then
-  touch "$STAGE/data/guest_audio.flag"
+  touch "$GDATA/guest_audio.flag"
   setprop ctl.stop audioserver 2>/dev/null || true
 else
-  rm -f "$STAGE/data/guest_audio.flag"
+  rm -f "$GDATA/guest_audio.flag"
 fi
 if [ "$HL_GUEST_CAMERA" = "1" ]; then
-  touch "$STAGE/data/guest_camera.flag"
+  touch "$GDATA/guest_camera.flag"
   setprop ctl.stop cameraserver 2>/dev/null || true
   setprop ctl.stop HwServiceHost 2>/dev/null || true
 else
-  rm -f "$STAGE/data/guest_camera.flag"
+  rm -f "$GDATA/guest_camera.flag"
 fi
 if [ "$HL_GUEST_MEDIA" = "1" ]; then
-  touch "$STAGE/data/guest_media.flag"
+  touch "$GDATA/guest_media.flag"
   setprop ctl.stop media 2>/dev/null || true
 else
-  rm -f "$STAGE/data/guest_media.flag"
+  rm -f "$GDATA/guest_media.flag"
 fi
 sleep 2
-kill -9 $(pidof surfaceflinger bootanimation zygote64 system_server wificond artd) 2>/dev/null || true
+kill -9 $(pidof surfaceflinger bootanimation zygote64 zygote_next system_server wificond artd) 2>/dev/null || true
 if [ "$HL_GUEST_AUDIO" = "1" ]; then
   kill -9 $(pidof audioserver) 2>/dev/null || true
   # Honor's audioserver.rc stops vendor.audio-hal when init.svc.audioserver=stopped; restart HAL for guest audioserver!
@@ -291,8 +326,8 @@ if [ "$HOSTS_SZ" -gt 1048576 ] 2>/dev/null; then
   fi
 fi
 
-# Refresh host netd cleanly (with host sdk_full=36.0) so guest ConnectivityService gets a
-# fresh IDnsResolver. Use stop+start (not ctl.restart) because netd.rc has `onrestart restart zygote`,
+# Refresh host netd cleanly so guest ConnectivityService gets a fresh IDnsResolver.
+# Use stop+start (not ctl.restart) because netd.rc has `onrestart restart zygote`,
 # and stop/kill zygote again right after as belt-and-suspenders.
 if [ -s "$BACKUP/orig_sdk_full" ]; then
   "$RP" -n ro.build.version.sdk_full "$(cat "$BACKUP/orig_sdk_full")" 2>/dev/null || true
@@ -303,7 +338,9 @@ setprop ctl.start netd 2>/dev/null || true
 sleep 2
 setprop ctl.stop zygote 2>/dev/null || true
 setprop ctl.stop zygote_secondary 2>/dev/null || true
-kill -9 $(pidof zygote64 system_server) 2>/dev/null || true
+setprop ctl.stop zygote_next 2>/dev/null || true
+"$RP" -n zygote.zygote_next.server_ready false 2>/dev/null || true
+kill -9 $(pidof zygote64 zygote_next system_server) 2>/dev/null || true
 
 # 9. Snapshot host credential state AFTER host system_server is down (SQLite quiescent)
 if [ ! -f "$BACKUP/session_active" ]; then
@@ -328,81 +365,100 @@ if [ ! -f "$BACKUP/session_active" ]; then
   touch "$BACKUP/session_active"
 fi
 
-# 10. Start root-cgroup watchdogs: host zygote suppressor, Honor USB ADB keepalive, RescueParty reset
+# 10. Start root-cgroup watchdogs: host zygote suppressor, Honor USB ADB keepalive, RescueParty & RT_Monitor kick
+cat > "$BACKUP/hl_watchdogs.sh" <<WD_VARS
+#!/system/bin/sh
+STAGE="$STAGE"
+GDATA="$GDATA"
+OUT="$OUT"
+BACKUP="$BACKUP"
+RP="$RP"
+WD_VARS
+cat >> "$BACKUP/hl_watchdogs.sh" <<'WD_EOF'
+last_usb_toggle=0
+wd_iter=0
+while [ -f "$BACKUP/session_active" ]; do
+  "$RP" sys.rescue_boot_count 0 2>/dev/null || true
+  if [ -x "$OUT/zygote_exec" ] && [ -e /dev/RT_Monitor ]; then
+    "$OUT/zygote_exec" --kick-rt-monitor 150 2>/dev/null || true
+  fi
+  [ "$(cat /sys/kernel/hungtask/enable 2>/dev/null)" = "on" ] && echo off > /sys/kernel/hungtask/enable 2>/dev/null || true
+  [ "$(cat /sys/kernel/hungtask/ctl_hung_task_panic 2>/dev/null)" = "on" ] && echo off > /sys/kernel/hungtask/ctl_hung_task_panic 2>/dev/null || true
+  wd_out=$(getprop 2>/dev/null | awk '
+    BEGIN {
+      split("zygote zygote_next artd bms_behavior dubaid hiview distributedfiledaemon distributedfileservice hwpged powerlogd emcomd iGraphicsservice qsguard hisecd traced traced_probes incidentd vendor.honor.hwhiview hwhiview-hal-1-0 face_hal vendor.qcc-vendor qccsyshal@1.2-service vendor.qwesd aoservice hw_diag_server mdlogserviceaidl distributed_net aiservice hwupdate-hal-1-0 kds-hal-1-0", a, " ")
+      for (i in a) stop[a[i]]=1
+      adbd=0; cfg=""; st=""
+    }
+    /^\[init\.svc\.adbd\]: \[running\]$/ { adbd=1; next }
+    /^\[init\.svc\.vendor\.audio-hal\]: \[stopped\]$/ { print "AUDIO_HAL_STOPPED"; next }
+    /^\[init\.svc\.audioserver\]: \[running\]$/ { print "RUN_AUDIOSERVER"; next }
+    /^\[init\.svc\.cameraserver\]: \[running\]$/ { print "RUN_CAMERASERVER"; next }
+    /^\[init\.svc\.HwServiceHost\]: \[running\]$/ { print "RUN_HWSERVICEHOST"; next }
+    /^\[init\.svc\.media\]: \[running\]$/ { print "RUN_MEDIA"; next }
+    /^\[init\.svc\.[^]]+\]: \[running\]$/ {
+      s=$1; sub(/^\[init\.svc\./, "", s); sub(/\]:$/, "", s)
+      if (s in stop) print "STOP:" s
+      next
+    }
+    /^\[sys\.usb\.config\]: \[/ { v=$0; sub(/^\[sys\.usb\.config\]: \[/, "", v); sub(/\]$/, "", v); cfg=v; next }
+    /^\[sys\.usb\.state\]: \[/ { v=$0; sub(/^\[sys\.usb\.state\]: \[/, "", v); sub(/\]$/, "", v); st=v; next }
+    END { print "ADBD:" adbd; print "CFG:" cfg; print "ST:" st }
+  ')
+  adbd_up=0
+  cfg=""
+  st=""
+  while IFS= read -r _line; do
+    case "$_line" in
+      STOP:*) setprop ctl.stop "${_line#STOP:}" 2>/dev/null || true ;;
+      RUN_AUDIOSERVER) [ -f "$GDATA/guest_audio.flag" ] && setprop ctl.stop audioserver 2>/dev/null || true ;;
+      AUDIO_HAL_STOPPED) [ -f "$GDATA/guest_audio.flag" ] && setprop ctl.start vendor.audio-hal 2>/dev/null || true ;;
+      RUN_CAMERASERVER) [ -f "$GDATA/guest_camera.flag" ] && setprop ctl.stop cameraserver 2>/dev/null || true ;;
+      RUN_HWSERVICEHOST) [ -f "$GDATA/guest_camera.flag" ] && setprop ctl.stop HwServiceHost 2>/dev/null || true ;;
+      RUN_MEDIA) [ -f "$GDATA/guest_media.flag" ] && setprop ctl.stop media 2>/dev/null || true ;;
+      ADBD:1) adbd_up=1 ;;
+      CFG:*) cfg="${_line#CFG:}" ;;
+      ST:*) st="${_line#ST:}" ;;
+    esac
+  done <<WD_OUT_EOF
+$wd_out
+WD_OUT_EOF
+  [ "$adbd_up" = "1" ] || setprop ctl.start adbd 2>/dev/null || true
+  case "$cfg" in
+    *adb*) ;;
+    *)
+      setprop sys.usb.config adb 2>/dev/null || true
+      echo "[$(date "+%H:%M:%S")] restored sys.usb.config=adb (was: $cfg)" >> "$STAGE/adb_watchdog.log"
+      ;;
+  esac
+  case "$st" in
+    *adb*|"") ;;
+    *)
+      now=$(date +%s 2>/dev/null || echo 0)
+      if [ $((now - last_usb_toggle)) -gt 20 ]; then
+        last_usb_toggle=$now
+        echo "[$(date "+%H:%M:%S")] usb.state lost adb ($st), toggling gadget" >> "$STAGE/adb_watchdog.log"
+        setprop sys.usb.config none 2>/dev/null || true
+        sleep 1
+        setprop sys.usb.config adb 2>/dev/null || true
+        sleep 1
+        setprop ctl.start adbd 2>/dev/null || true
+      fi
+      ;;
+  esac
+  wd_iter=$((wd_iter + 1))
+  if [ "$wd_iter" -lt 15 ]; then
+    sleep 3
+  else
+    sleep 30
+  fi
+done
+WD_EOF
+chmod 0700 "$BACKUP/hl_watchdogs.sh"
 (
   trap - EXIT
   escape_cgroup
-  setsid /system/bin/sh -c '
-    # hl_watchdogs
-    last_usb_toggle=0
-    wd_iter=0
-    while [ -f "'"$BACKUP"'/session_active" ]; do
-      "'"$RP"'" sys.rescue_boot_count 0 2>/dev/null || true
-      if [ "$(getprop init.svc.zygote)" = "running" ]; then
-        setprop ctl.stop zygote 2>/dev/null || true
-      fi
-      if [ "$(getprop init.svc.artd)" = "running" ]; then
-        setprop ctl.stop artd 2>/dev/null || true
-      fi
-      if [ -f "'"$STAGE"'/data/guest_audio.flag" ]; then
-        if [ "$(getprop init.svc.audioserver)" = "running" ]; then
-          setprop ctl.stop audioserver 2>/dev/null || true
-        fi
-        if [ "$(getprop init.svc.vendor.audio-hal)" = "stopped" ]; then
-          setprop ctl.start vendor.audio-hal 2>/dev/null || true
-        fi
-      fi
-      if [ -f "'"$STAGE"'/data/guest_camera.flag" ]; then
-        if [ "$(getprop init.svc.cameraserver)" = "running" ]; then
-          setprop ctl.stop cameraserver 2>/dev/null || true
-        fi
-        if [ "$(getprop init.svc.HwServiceHost)" = "running" ]; then
-          setprop ctl.stop HwServiceHost 2>/dev/null || true
-        fi
-      fi
-      if [ -f "'"$STAGE"'/data/guest_media.flag" ] && [ "$(getprop init.svc.media)" = "running" ]; then
-        setprop ctl.stop media 2>/dev/null || true
-      fi
-      for _bsvc in bms_behavior dubaid hiview distributedfiledaemon distributedfileservice hwpged powerlogd emcomd iGraphicsservice qsguard hisecd traced traced_probes incidentd vendor.honor.hwhiview hwhiview-hal-1-0 face_hal vendor.qcc-vendor qccsyshal@1.2-service vendor.qwesd aoservice hw_diag_server mdlogserviceaidl distributed_net aiservice hwupdate-hal-1-0 kds-hal-1-0; do
-        if [ "$(getprop "init.svc.$_bsvc" 2>/dev/null)" = "running" ]; then
-          setprop ctl.stop "$_bsvc" 2>/dev/null || true
-        fi
-      done
-      if [ "$(getprop init.svc.adbd)" != "running" ]; then
-        setprop ctl.start adbd 2>/dev/null || true
-      fi
-      cfg=$(getprop sys.usb.config 2>/dev/null)
-      st=$(getprop sys.usb.state 2>/dev/null)
-      case "$cfg" in
-        *adb*) ;;
-        *)
-          setprop sys.usb.config adb 2>/dev/null || true
-          echo "[$(date "+%H:%M:%S")] restored sys.usb.config=adb (was: $cfg)" >> "'"$STAGE"'/adb_watchdog.log"
-          ;;
-      esac
-      case "$st" in
-        *adb*|"") ;;
-        *)
-          now=$(date +%s 2>/dev/null || echo 0)
-          if [ $((now - last_usb_toggle)) -gt 20 ]; then
-            last_usb_toggle=$now
-            echo "[$(date "+%H:%M:%S")] usb.state lost adb ($st), toggling gadget" >> "'"$STAGE"'/adb_watchdog.log"
-            setprop sys.usb.config none 2>/dev/null || true
-            sleep 1
-            setprop sys.usb.config adb 2>/dev/null || true
-            sleep 1
-            setprop ctl.start adbd 2>/dev/null || true
-          fi
-          ;;
-      esac
-      wd_iter=$((wd_iter + 1))
-      if [ "$wd_iter" -lt 15 ]; then
-        sleep 3
-      else
-        sleep 30
-      fi
-    done
-  ' </dev/null >/dev/null 2>&1 &
+  setsid /system/bin/sh "$BACKUP/hl_watchdogs.sh" </dev/null >/dev/null 2>&1 &
 )
 
 # 11. Refresh ST54L NFC HAL (prevents futex deadlock), camera provider (picks up privapp prop), & Qualcomm display composer
@@ -452,7 +508,7 @@ for p in $(pidof surfaceflinger 2>/dev/null); do
   kill -9 "$p" 2>/dev/null || true
 done
 
-# 12. Sync ro.build.version.sdk_full in memory (after netd is up) & launch LineageOS 23.2
+# 12. Sync ro.build.version.sdk_full in memory (after netd is up) & launch LineageOS GSI
 _g_sdk_full=$(sed -n 's/^ro\.build\.version\.sdk_full=//p' "$STAGE/rootfs/system/build.prop" 2>/dev/null | tail -n 1)
 if [ -n "$_g_sdk_full" ] && [ "${_g_sdk_full%%.*}" = "$(getprop ro.build.version.sdk 2>/dev/null)" ]; then
   [ -f "$BACKUP/orig_sdk_full" ] || getprop ro.build.version.sdk_full > "$BACKUP/orig_sdk_full" 2>/dev/null || true
@@ -468,9 +524,13 @@ fi
 
 # Restore Guest (uid >= 15000) KernelSU Next root profiles (pruned by Host packages.list on MagicOS boot)
 restore_guest_ksu_profiles() {
+  if [ "$GDATA" != "$STAGE/data" ]; then
+    say "Non-default HL_DATA_DIR=$GDATA; skipping real guest_ksu_profiles restore"
+    return 0
+  fi
   local ksud="${KSU_BIN:-/data/adb/ksu/bin/ksud}"
   [ -x "$ksud" ] || ksud="/data/adb/ksud"
-  local plist="$STAGE/data/system/packages.list"
+  local plist="$GDATA/system/packages.list"
   local pdir="$STAGE/guest_ksu_profiles"
   local cnt=0 f="" pkg="" uid="" tmp=""
   [ -x "$ksud" ] && [ -r "$plist" ] || return 0
@@ -513,7 +573,7 @@ restore_guest_ksu_profiles() {
 }
 restore_guest_ksu_profiles
 
-say "Launching guest LineageOS 23.2 container (inner.sh, HL_FORCE_JIT_ZYGOTE=$HL_FORCE_JIT_ZYGOTE)..."
+say "Launching guest LineageOS container (inner.sh, data=$GDATA, HL_FORCE_JIT_ZYGOTE=$HL_FORCE_JIT_ZYGOTE)..."
 # Normalize memory-only boot reason props so apps never see honorlineage-return
 for br_prop in sys.boot.reason sys.boot.reason.last vendor.boot.reason persist.sys.boot.reason.history; do
   case "$(getprop "$br_prop" 2>/dev/null)" in
@@ -548,12 +608,37 @@ if [ "$HL_ENABLE_SUSFS" = "1" ]; then
     else
       _susfs_kmi="android13-5.15"
     fi
-    if "$_susfs_ksud" susfs load --kmi "$_susfs_kmi" >>"$LOG" 2>&1 && [ -e /proc/susfs_hide_mounts ]; then
-      printf '1\n' > "$BACKUP/susfs_loaded_by_hl"
-      say "Loaded SUSFS Guard LKM ($_susfs_kmi) for guest session"
-    else
-      say "WARN: SUSFS Guard LKM ($_susfs_kmi) failed to load; continuing without SUSFS"
-    fi
+    case "$_kmaj_min" in
+      5.*|6.[0-9]|6.1[0-2])
+        # KSU-Next v3.5.0 susfs_create_vfs.c types filename_parentat() as struct filename * (6.13+ ABI).
+        # On <6.13 kernels it returns 32-bit int (-EACCES -> 0x00000000fffffff3), bypassing IS_ERR()
+        # and calling mnt_want_write(NULL) -> AP_S_PANIC. Skip only create_gate (SUSFS_L_CREATE_GATE=6 -> fail_layer=7).
+        # Never fall back to bare `ksud susfs load` here.
+        _susfs_tmp="$BACKUP/susfs_guard_lkm.ko"
+        rm -f "$_susfs_tmp"
+        if "$_susfs_ksud" debug extract-binary "${_susfs_kmi}_susfs_guard_lkm.ko" "$_susfs_tmp" >>"$LOG" 2>&1 && \
+           "$_susfs_ksud" insmod "$_susfs_tmp" fail_layer=7 >>"$LOG" 2>&1; then
+          rm -f "$_susfs_tmp"
+          if [ -e /proc/susfs_hide_mounts ]; then
+            printf '1\n' > "$BACKUP/susfs_loaded_by_hl"
+            say "Loaded SUSFS Guard LKM ($_susfs_kmi, fail_layer=7 create_gate bypassed) for guest session"
+          else
+            say "WARN: SUSFS Guard LKM ($_susfs_kmi, fail_layer=7) insmod ok but /proc/susfs_hide_mounts absent"
+          fi
+        else
+          rm -f "$_susfs_tmp"
+          say "WARN: SUSFS Guard LKM ($_susfs_kmi, fail_layer=7) failed to load; continuing without SUSFS (refusing unsafe bare load)"
+        fi
+        ;;
+      *)
+        if "$_susfs_ksud" susfs load --kmi "$_susfs_kmi" >>"$LOG" 2>&1 && [ -e /proc/susfs_hide_mounts ]; then
+          printf '1\n' > "$BACKUP/susfs_loaded_by_hl"
+          say "Loaded SUSFS Guard LKM ($_susfs_kmi) for guest session"
+        else
+          say "WARN: SUSFS Guard LKM ($_susfs_kmi) failed to load; continuing without SUSFS"
+        fi
+        ;;
+    esac
   elif [ -e /proc/susfs_hide_mounts ]; then
     say "SUSFS Guard LKM already loaded in kernel"
   fi
@@ -562,8 +647,8 @@ fi
 # Reset stale Host sys.boot_completed=1 so Guest bootanimation & watchers wait for Guest boot
 "$RP" -n sys.boot_completed 0 2>/dev/null || true
 
-cp -f "$RT/inner.sh" "$STAGE/data/inner.sh"
-chmod 700 "$STAGE/data/inner.sh"
+cp -f "$RT/inner.sh" "$GDATA/inner.sh"
+chmod 700 "$GDATA/inner.sh"
 rm -f "$BACKUP/planned_exit" "$STAGE/guest_logcat.log"* "$STAGE/adb_watchdog.log" "$STAGE/crash_dmesg.log" "$STAGE/crash_logcat_tail.log" 2>/dev/null || true
 if [ "${HL_DEBUG_LOGCAT:-0}" = "1" ]; then
   (
@@ -581,7 +666,7 @@ _auto_ret="${HL_AUTO_RETURN:-1}"
   escape_cgroup
   setsid /system/bin/sh -c '
     # hl_session
-    /system/bin/unshare -m /system/bin/sh "'"$STAGE"'/data/inner.sh" </dev/null >"'"$STAGE"'/guest_boot.log" 2>&1
+    /system/bin/unshare -m /system/bin/sh "'"$GDATA"'/inner.sh" </dev/null >"'"$STAGE"'/guest_boot.log" 2>&1
     rc=$?
     if [ -f "'"$BACKUP"'/planned_exit" ]; then
       echo "[$(date "+%H:%M:%S")] [failsafe] planned exit (rc=$rc); skipping failsafe" >> "'"$LOG"'"
@@ -596,8 +681,8 @@ _auto_ret="${HL_AUTO_RETURN:-1}"
       setprop ctl.start adbd 2>/dev/null || true
       sleep 3
       if [ -f "'"$BACKUP"'/session_active" ] && [ "'"$_auto_ret"'" = "1" ]; then
-        echo "[$(date "+%H:%M:%S")] [failsafe] Auto-returning to MagicOS 10 in-place..." >> "'"$LOG"'"
-        HL_RETURN_INPLACE=1 /system/bin/sh "'"$RT"'/return.sh" >> "'"$LOG"'" 2>&1
+        echo "[$(date "+%H:%M:%S")] [failsafe] Auto-returning to MagicOS in-place..." >> "'"$LOG"'"
+        HL_DATA_DIR="'"$GDATA"'" HL_RETURN_INPLACE=1 /system/bin/sh "'"$RT"'/return.sh" >> "'"$LOG"'" 2>&1
       fi
     fi
   ' </dev/null >/dev/null 2>&1 &

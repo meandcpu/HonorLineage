@@ -9,6 +9,7 @@
     <string name="config_mainDisplayShape" translatable="false">M151,0 L1113,0 C1196.395,-1.53194125e-14 1264,67.6050028 1264,151 L1264,2604 C1264,2676.90159 1204.90159,2736 1132,2736 L132,2736 C59.098413,2736 4.46393476e-15,2676.90159 0,2604 L0,151 C-1.02129416e-14,67.6050028 67.6050028,1.02129416e-14 151,0 Z</string>
     <dimen name="rounded_corner_radius_top">43.06dp</dimen>
     <dimen name="rounded_corner_radius_bottom">37.68dp</dimen>
+    <dimen name="rounded_corner_content_padding">20dp</dimen>
     <dimen name="status_bar_height_default">138px</dimen>
     <dimen name="status_bar_height_portrait">138px</dimen>
 

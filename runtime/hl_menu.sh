@@ -73,12 +73,37 @@ show_status_and_mods() {
   read -r _ || true
 }
 
+get_host_os_name() {
+  local mv=""
+  mv=$(getprop ro.build.version.magic 2>/dev/null | sed -n 's/MagicOS_\([0-9]*\).*/\1/p')
+  if [ -n "$mv" ]; then
+    echo "MagicOS $mv"
+  else
+    echo "MagicOS"
+  fi
+}
+
+get_guest_os_name() {
+  local sdk=""
+  sdk=$(sed -n 's/^ro\.build\.version\.sdk=//p' "$STAGE/build_prop_clean" 2>/dev/null | tail -n 1)
+  if [ -z "$sdk" ] && [ -r "$STAGE/rootfs/system/build.prop" ]; then
+    sdk=$(sed -n 's/^ro\.build\.version\.sdk=//p' "$STAGE/rootfs/system/build.prop" 2>/dev/null | tail -n 1)
+  fi
+  case "$sdk" in
+    37) echo "LineageOS 24.0" ;;
+    36) echo "LineageOS 23.2" ;;
+    *)  echo "LineageOS" ;;
+  esac
+}
+
 while true; do
   clear 2>/dev/null || true
+  HOST_OS="$(get_host_os_name)"
+  GUEST_OS="$(get_guest_os_name)"
   if is_guest_active; then
     echo "========================================"
     echo "  HonorLineage Control Menu"
-    echo "  Active OS: LineageOS 23.2 (Guest)"
+    echo "  Active OS: $GUEST_OS (Guest)"
     echo "  $(read_summary)"
     echo "========================================"
     echo "  1) Reload Guest (~60-75s, keeps temp root & modules)"
@@ -91,7 +116,7 @@ while true; do
     read -r choice || exit 0
     case "$choice" in
       1)
-        if confirm_action "Reload Guest (LineageOS)?"; then
+        if confirm_action "Reload Guest ($GUEST_OS)?"; then
           /system/bin/sh "$RT/hl" reload
           echo "Screen will turn off and restart in a few seconds. Termux may close."
           exit 0
@@ -99,9 +124,9 @@ while true; do
         sleep 1
         ;;
       2)
-        if confirm_action "Return to MagicOS while keeping temp root?"; then
+        if confirm_action "Return to $HOST_OS while keeping temp root?"; then
           /system/bin/sh "$RT/hl" back
-          echo "Screen will turn off and return to MagicOS (~15-20s)."
+          echo "Screen will turn off and return to $HOST_OS (~15-20s)."
           exit 0
         fi
         sleep 1
@@ -109,7 +134,7 @@ while true; do
       3)
         if confirm_action "Perform a FULL reboot? (Temp root will be reset!)"; then
           /system/bin/sh "$RT/hl" reboot
-          echo "Rebooting into stock MagicOS."
+          echo "Rebooting into stock $HOST_OS."
           exit 0
         fi
         sleep 1
@@ -128,21 +153,21 @@ while true; do
   else
     echo "========================================"
     echo "  HonorLineage Control Menu"
-    echo "  Active OS: MagicOS 10 (Host)"
+    echo "  Active OS: $HOST_OS (Host)"
     echo "  $(read_summary)"
     echo "========================================"
-    echo "  1) Switch to LineageOS (~30-45s)"
+    echo "  1) Switch to $GUEST_OS (~30-45s)"
     echo "  2) Status & Modules"
-    echo "  3) Full Reboot (stock MagicOS, resets temp root)"
+    echo "  3) Full Reboot (stock $HOST_OS, resets temp root)"
     echo "  0) Exit"
     echo "----------------------------------------"
     printf 'Choice: '
     read -r choice || exit 0
     case "$choice" in
       1)
-        if confirm_action "Switch to LineageOS 23.2?"; then
+        if confirm_action "Switch to $GUEST_OS?"; then
           /system/bin/sh "$RT/hl" up
-          echo "Screen will turn off and boot into LineageOS (~30-45s)."
+          echo "Screen will turn off and boot into $GUEST_OS (~30-45s)."
           exit 0
         fi
         sleep 1

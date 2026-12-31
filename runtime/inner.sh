@@ -1,6 +1,6 @@
 #!/system/bin/sh
 # honorlineage inner.sh — Runs inside isolated mount namespace (unshare -m),
-# pivots root into LineageOS 23.2 ext4 GSI, and launches guest daemons + zygote64.
+# pivots root into LineageOS GSI ext4 image, and launches guest daemons + zygote64.
 set -u
 
 STAGE="${HL_STAGE:-/data/local/tmp/honorlineage}"
@@ -290,7 +290,7 @@ if [ -x /apex/com.android.art/bin/artd ]; then
     done
   ) </dev/null >/dev/null 2>&1 &
 fi
-rm -f /dev/socket/zygote /dev/socket/usap_pool_primary 2>/dev/null || true
+rm -f /dev/socket/zygote /dev/socket/usap_pool_primary /dev/socket/zygote_next 2>/dev/null || true
 
 if [ -x /data/local/tmp/app_storage_loop.sh ]; then
   rm -f /data/local/tmp/.ensure_app_storage.prev 2>/dev/null || true
@@ -348,6 +348,11 @@ done
       _i=$((_i + 1))
     done
     [ "$(getprop sys.boot_completed 2>/dev/null)" = "1" ] || exit 0
+    # Host init.honor.debug.rc re-arms honor_hung_task on sys.boot_completed=1; disarm again after it fires
+    sleep 2
+    [ -w /sys/kernel/hungtask/enable ] && echo off > /sys/kernel/hungtask/enable 2>/dev/null || true
+    [ -w /sys/kernel/hungtask/ctl_hung_task_panic ] && echo off > /sys/kernel/hungtask/ctl_hung_task_panic 2>/dev/null || true
+    [ -x /data/local/hlbin/zygote_exec ] && [ -e /dev/RT_Monitor ] && /data/local/hlbin/zygote_exec --kick-rt-monitor 150 2>/dev/null || true
     _sfp=$(pidof surfaceflinger 2>/dev/null)
     _sfp=${_sfp%% *}
     if [ -n "$_sfp" ]; then
@@ -442,7 +447,7 @@ root_implementation=KernelSU
 modules_count=${_mods_cnt}
 modules_list=${_mods_json}
 device_kernel=$(uname -r 2>/dev/null || echo unknown)
-device_sdk=$(getprop ro.build.version.sdk 2>/dev/null || echo 36)
+device_sdk=$(getprop ro.build.version.sdk 2>/dev/null || echo 37)
 device_abi=$(getprop ro.product.cpu.abi 2>/dev/null || echo arm64-v8a)
 EOF
     chmod 0644 "$ZYG_WORK/module.prop" 2>/dev/null || true
@@ -482,6 +487,22 @@ if [ -r /data/system/packages.list ] && [ -x "$_ksud_bin" ]; then
       rm -f "$_tile_prof" 2>/dev/null || true
     fi
   fi
+fi
+
+# Start Guest-native zygote_next (Android 17 NativeZygoteProcess) inside Guest mount ns
+if [ -x /system/bin/zygote_next ]; then
+  echo "[inner] Starting guest zygote_next..."
+  (
+    echo $$ > /sys/fs/cgroup/cgroup.procs 2>/dev/null || true
+    setsid /system/bin/sh -c '/data/local/hlbin/zygote_exec --zygote-next; echo "[zygote_next] exited rc=$?"' >/data/zygote_next.log 2>&1 </dev/null &
+  )
+  _zn=0
+  while [ "$_zn" -lt 50 ]; do
+    [ "$(getprop zygote.zygote_next.server_ready 2>/dev/null)" = "true" ] && break
+    sleep 0.1
+    _zn=$((_zn + 1))
+  done
+  echo "[inner] guest zygote_next server_ready=$(getprop zygote.zygote_next.server_ready 2>/dev/null) pid=$(pidof zygote_next 2>/dev/null)"
 fi
 
 # Use GSI's precompiled AOT boot image unless framework_patched.jar is bound (HL_ENABLE_HNCAMERA=1)

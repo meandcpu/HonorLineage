@@ -4,4 +4,8 @@
     <integer name="config_screenRecorderMaxFramerate">60</integer>
     <!-- Honor 400 (DNY-NX9) 1264x2736 (458.65 x 460.23 dpi -> 25400 / 459.44 = 55.28 um/px) display pixel pitch for SystemUI UDFPS icon sizing -->
     <item name="pixel_pitch" format="float" type="dimen">55.28</item>
+    <!-- Override LineageOS GSI's 4dp product RRO to match Honor 400's 43.06dp (151px) top corner radius,
+         align with stock MagicOS 23dp status bar padding (20dp + 4dp status_bar_padding_start = 24dp / 84px),
+         and achieve exact 70px left/right symmetry with ongoing_appops_dot_min_padding (20dp). -->
+    <dimen name="rounded_corner_content_padding">20dp</dimen>
 </resources>

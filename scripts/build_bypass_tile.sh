@@ -23,7 +23,7 @@ mkdir -p "$WORK/classes" "$WORK/gen" "$WORK/dex" "$BASE/out"
   --manifest "$SRC/AndroidManifest.xml" \
   --java "$WORK/gen" \
   --min-sdk-version 34 \
-  --target-sdk-version 36 \
+  --target-sdk-version "${ANDROID_SDK_INT:-37}" \
   -o "$WORK/unaligned.apk" \
   "$WORK/res.zip"
 

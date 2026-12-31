@@ -12,7 +12,7 @@ Choose one of three modes:
 
 - **`none` (default — Vanilla):** No Google services are layered. Cleanest and smallest setup.
 - **`gapps` (Minimal Core GApps):** Enables Play Store, Play Services, FusedLocation/NLP, and push notifications.
-  - Because Google APKs cannot be redistributed, supply your own ARM64 Android 16 core GApps tree under `gapps/core/`:
+  - Because Google APKs cannot be redistributed, supply your own ARM64 Android 17 (API 37) core GApps tree under `gapps/core/`:
     ```text
     gapps/core/
     ├── etc/
@@ -30,7 +30,7 @@ Choose one of three modes:
 ---
 
 ## 2. Honor VoLTE & 5G IMS (`HL_ENABLE_IMS`)
-- **What it does:** Patches Honor's `ims.apk` (`PhoneStateListener()` compatibility via `scripts/patch_ims_apk.py`), builds `honor_ims_shim.jar`, adds a path-gated signature carve-out for `/system_ext/priv-app/HonorQtiIms` in `services_patched.jar`, and configures `ro.telephony.default_network="33,33"` (NR/5G + LTE + VoLTE).
+- **What it does:** Patches Honor's `ims.apk` (`PhoneStateListener()` compatibility via `scripts/patch_ims_apk.py`), builds `honor_ims_shim.jar`, adds a path-gated signature carve-out for `/system_ext/priv-app/HonorQtiIms` in `services_patched.jar`, copies `libSurfaceUtil_jni.so` (MagicOS 11), sets memory-only `persist.sys.phh.ims.caf=true`, and configures `ro.telephony.default_network="33,33"` (NR/5G + LTE + VoLTE).
 - **Disable if:** You only use Wi-Fi or don't want Honor's IMS stack (`HL_ENABLE_IMS=0`).
 
 ---
@@ -45,7 +45,7 @@ Choose one of three modes:
 - **What it does:**
   - Patches `cameraserver` (`scripts/patch_cameraserver.py`), `framework.jar`, and `libcamera_client.so` for `ICameraService` Binder alignment.
   - Builds `honor_cam_shim.jar` and `framework_magic_patched.jar` (`scripts/build_cam_shim.py`).
-  - Replaces Honor-only custom interpolators and incompatible `alert_dialog*_magic.xml` layouts in `framework-res-hnext.apk` and `HnCamera2.apk` (`scripts/patch_hncamera_res.py`).
+  - Replaces Honor-only custom interpolators and incompatible `alert_dialog*_magic.xml` layouts in `framework-res-hnext.apk` and `HnCamera2.apk`, and remaps colliding MagicOS 11 `0x0112xxxx` private framework attributes in `resources.arsc` to unused `0x01120fXX` slots (`scripts/patch_hncamera_res.py`).
   - Patches `HnCamera2` thumbnail preview fallback from `ACTION_VIEW` to `android.provider.action.REVIEW` (`scripts/patch_hncamera_gallery.py`) so LineageOS `Glimpse` opens the full swipeable Camera album.
 - **Disable if:** LineageOS's built-in `Aperture` camera is enough for you (`HL_ENABLE_HNCAMERA=0`).
 
@@ -70,7 +70,7 @@ Choose one of three modes:
 ---
 
 ## 6. Guest-Only SUSFS Guard LKM (`HL_ENABLE_SUSFS`)
-- **What it does:** If your KernelSU Next `ksud` includes an embedded **SUSFS Guard LKM** (matching your kernel KMI, e.g., `android13-5.15`), `switch.sh` loads it into RAM strictly for the Guest session (no `autoload`, no `ksud feature save`). `inner.sh` + `susfs_ctl` enable:
+- **What it does:** If your KernelSU Next `ksud` includes an embedded **SUSFS Guard LKM** (matching your kernel KMI, e.g., `android13-5.15`), `switch.sh` loads it into RAM strictly for the Guest session (no `autoload`, no `ksud feature save`). On `<6.13` kernels (such as `5.15`), `switch.sh` extracts the module with `ksud debug extract-binary` and loads it via `ksud insmod <ko> fail_layer=7` to skip the upstream KernelSU Next `v3.5.0` `create_gate` `filename_parentat` ABI bug (`AP_S_PANIC`) while keeping all other layers active (never falling back to unsafe bare `ksud susfs load`). `inner.sh` + `susfs_ctl` enable:
   - `susfs_enable_log=0`, `susfs_avc_spoof=1`
   - `hide_modules` (`kernelsu`, `susfs_guard_lkm`)
   - `sus_path=/data/adb`
@@ -105,16 +105,12 @@ The provided patch (`patcher/nyazygisk_hl_guest_mode.patch`, targeting **NyaZygi
 ## 8. Shizuku-Next Guest Mode (Advanced — `scripts/patch_shizuku_guest.py`)
 Stock Shizuku-Next calls `setns()` into `/proc/1/ns/mnt` (Host PID 1) when started via root, failing to see Guest APKs and inheriting Host's `BOOTCLASSPATH`.
 
-To patch a Shizuku-Next APK safely (fail-closed ARM64 pattern matcher):
+To patch a Shizuku-Next `libshizuku.so` safely (fail-closed ARM64 pattern matcher) and generate the matching Guest wrapper script (verified up to `v14.0.48-next` on Android 17):
 ```bash
-python3 scripts/patch_shizuku_guest.py /path/to/shizuku-next.apk -o out/Shizuku-Next-guest.apk
+python3 scripts/patch_shizuku_guest.py -i /path/to/libshizuku.so \
+  -o out/libshizuku.real --write-wrapper out/libshizuku.so
 ```
-Or set `HL_SHIZUKU_APK=/path/to/shizuku-next.apk` in `config.env` before running `./build.sh`.
+Or set `HL_SHIZUKU_APK=/path/to/shizuku-next.apk` (or a `.so` path) in `config.env` before running `./build.sh`.
 
-Inside the Guest, Shizuku-Next's `lib/arm64/libshizuku.so` should be moved to `libshizuku.real` (patched by the script) and replaced with a thin wrapper script (`chown 1000:1000`, `chmod 0755`, `chcon u:object_r:apk_data_file:s0`) that runs:
-```sh
-#!/system/bin/sh
-nsenter -t "$(pidof system_server)" -m -- env -u LD_PRELOAD -u LD_LIBRARY_PATH \
-  sh -c '. /data/local/tmp/classpath.rc; exec "$(dirname "$0")/libshizuku.real" "$@"' sh "$@"
-```
-*(Re-apply after any Shizuku-Next app update because Android overwrites `libshizuku.so`.)*
+Inside the Guest, place the generated `libshizuku.real` and `libshizuku.so` wrapper inside Shizuku-Next's `lib/arm64/` directory (`chown 1000:1000`, `chmod 0755`, `chcon u:object_r:apk_data_file:s0`). The wrapper safely runs `nsenter -t $(pidof system_server) -m`, clears `LD_PRELOAD`/`LD_LIBRARY_PATH`, exports Guest `/data/local/tmp/classpath.rc`, and execs `libshizuku.real`.
+*(Re-apply after any Shizuku-Next app update or major Android SDK upgrade because PackageManager re-extracts the stock `libshizuku.so`.)*

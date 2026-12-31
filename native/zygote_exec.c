@@ -1,5 +1,5 @@
 /*
- * honorlineage zygote_exec — static aarch64 launcher for guest Android 16 zygote64.
+ * honorlineage zygote_exec — static aarch64 launcher for guest Android 16/17 zygote64 and zygote_next.
  *
  * Stands in for init inside the pivoted guest mount namespace:
  *   - Creates /dev/socket/zygote (fd 3) and /dev/socket/usap_pool_primary (fd 4)
@@ -15,15 +15,18 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <sys/ptrace.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
 #include <sys/wait.h>
+#include <sys/xattr.h>
 #include <time.h>
 #include <unistd.h>
 
 #define AID_SYSTEM 1000
+#define AEEIOCTL_RT_MON_KICK 0x8004700aUL
 
 static void make_socket(const char *path, int target_fd) {
     struct sockaddr_un addr;
@@ -56,6 +59,42 @@ static void make_socket(const char *path, int target_fd) {
     chown(path, 0, AID_SYSTEM);
 }
 
+static void make_seqpacket_socket(const char *path, int target_fd, const char *secontext) {
+    struct sockaddr_un addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sun_family = AF_UNIX;
+
+    int fd = socket(AF_UNIX, SOCK_SEQPACKET, 0);
+    if (fd < 0) {
+        perror("socket(seqpacket)");
+        exit(1);
+    }
+    if (fd != target_fd) {
+        if (dup3(fd, target_fd, 0) < 0) {
+            perror("dup3(seqpacket)");
+            exit(1);
+        }
+        close(fd);
+    }
+    unlink(path);
+    strncpy(addr.sun_path, path, sizeof(addr.sun_path) - 1);
+    if (bind(target_fd, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
+        perror(path);
+        exit(1);
+    }
+    if (listen(target_fd, 10) < 0) {
+        perror("listen(seqpacket)");
+        exit(1);
+    }
+    chmod(path, 0660);
+    chown(path, 0, AID_SYSTEM);
+    if (secontext && *secontext) {
+        if (setxattr(path, "security.selinux", secontext, strlen(secontext) + 1, 0) < 0) {
+            perror("setxattr(security.selinux)");
+        }
+    }
+}
+
 static const char *const kEnvSpec[][2] = {
     {"PATH", "/system/bin:/system/xbin"},
     {"ANDROID_ROOT", "/system"},
@@ -73,9 +112,70 @@ static const char *const kEnvSpec[][2] = {
     {"ANDROID_ASSETS", "/system/app"},
 };
 
-int main(void) {
+int main(int argc, char **argv_in) {
     static char *envp[32];
     int n = 0;
+
+    if (argc > 1 && strcmp(argv_in[1], "--kick-rt-monitor") == 0) {
+        long secs = 150;
+        if (argc > 2) {
+            char *end = NULL;
+            long v = strtol(argv_in[2], &end, 10);
+            if (end && *end == '\0' && v >= 30 && v <= 600) secs = v;
+        }
+        int fd = open("/dev/RT_Monitor", O_RDONLY);
+        if (fd < 0) {
+            perror("open(/dev/RT_Monitor)");
+            return 1;
+        }
+        int rc = ioctl(fd, AEEIOCTL_RT_MON_KICK, (unsigned long)secs);
+        int saved = errno;
+        close(fd);
+        if (rc != 0) {
+            errno = saved;
+            perror("ioctl(AEEIOCTL_RT_MON_KICK)");
+            return 1;
+        }
+        return 0;
+    }
+
+    if (argc > 1 && strcmp(argv_in[1], "--zygote-next") == 0) {
+        setpgid(0, 0);
+        make_seqpacket_socket("/dev/socket/zygote_next", 3, "u:object_r:zygote_next_socket:s0");
+        envp[n++] = "ANDROID_SOCKET_zygote_next=3";
+        for (size_t i = 0; i < sizeof(kEnvSpec) / sizeof(kEnvSpec[0]); i++) {
+            const char *name = kEnvSpec[i][0];
+            const char *val = getenv(name);
+            if (!val || !*val) val = kEnvSpec[i][1];
+            if (!val) continue;
+            size_t len = strlen(name) + strlen(val) + 2;
+            char *entry = (char *)malloc(len);
+            if (!entry) exit(2);
+            snprintf(entry, len, "%s=%s", name, val);
+            envp[n++] = entry;
+        }
+        envp[n] = NULL;
+
+        int null_fd = open("/dev/null", O_RDWR);
+        if (null_fd >= 0) {
+            dup3(null_fd, 0, 0);
+            dup3(null_fd, 1, 0);
+            dup3(null_fd, 2, 0);
+            if (null_fd > 3) close(null_fd);
+        }
+        for (int fd = 4; fd < 1024; fd++) close(fd);
+
+        char *zn_argv[] = {
+            "zygote_next",
+            "--name", "zygote_next",
+            "--species", "android-native-app",
+            "--log-level", "INFO",
+            "--arg-buf-padding", "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            NULL
+        };
+        execve("/system/bin/zygote_next", zn_argv, envp);
+        return 127;
+    }
 
     setpgid(0, 0);
     make_socket("/dev/socket/zygote", 3);

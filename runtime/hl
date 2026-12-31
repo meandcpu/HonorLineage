@@ -1,12 +1,36 @@
 #!/system/bin/sh
-# hl — Single-word HonorLineage controller (MagicOS 10 <-> LineageOS 23.2).
+# hl — Single-word HonorLineage controller (MagicOS <-> LineageOS GSI).
 set -u
 export PATH="/system/bin:/system/xbin"
 unset LD_PRELOAD LD_LIBRARY_PATH
 
 STAGE="${HL_STAGE:-/data/local/tmp/honorlineage}"
+GDATA="${HL_DATA_DIR:-$STAGE/data}"
 RT="$STAGE/runtime"
 BACKUP="$STAGE/host_backup"
+
+get_host_os_name() {
+  local mv=""
+  mv=$(getprop ro.build.version.magic 2>/dev/null | sed -n 's/MagicOS_\([0-9]*\).*/\1/p')
+  if [ -n "$mv" ]; then
+    echo "MagicOS $mv"
+  else
+    echo "MagicOS"
+  fi
+}
+
+get_guest_os_name() {
+  local sdk=""
+  sdk=$(sed -n 's/^ro\.build\.version\.sdk=//p' "$STAGE/build_prop_clean" 2>/dev/null | tail -n 1)
+  if [ -z "$sdk" ] && [ -r "$STAGE/rootfs/system/build.prop" ]; then
+    sdk=$(sed -n 's/^ro\.build\.version\.sdk=//p' "$STAGE/rootfs/system/build.prop" 2>/dev/null | tail -n 1)
+  fi
+  case "$sdk" in
+    37) echo "LineageOS 24.0" ;;
+    36) echo "LineageOS 23.2" ;;
+    *)  echo "LineageOS" ;;
+  esac
+}
 
 # Load optional device config.env without overriding explicit caller env vars
 _ov_gms="${HL_GMS_MODE-__UNSET__}"
@@ -65,10 +89,14 @@ cmd_up() {
   ensure_root
   escape_cgroup
   if is_guest_active; then
-    echo "hl: already running LineageOS 23.2 (use 'hl status' or 'hl back')"
+    echo "hl: already running $(get_guest_os_name) (use 'hl status' or 'hl back')"
     exit 0
   fi
-  rm -f "$STAGE/guest_boot.log" "$STAGE/data/installd.log" "$STAGE/data/artd.log" 2>/dev/null || true
+  rm -f "$STAGE/guest_boot.log" "$GDATA/installd.log" "$GDATA/artd.log" 2>/dev/null || true
+  local _dd_env=""
+  if [ "$GDATA" != "$STAGE/data" ]; then
+    _dd_env="HL_DATA_DIR=$GDATA"
+  fi
   setsid nsenter -t 1 -m -- /system/bin/sh -c '
     trap "" HUP TERM
     echo $$ > /sys/fs/cgroup/cgroup.procs 2>/dev/null || echo $$ > /dev/cpuset/cgroup.procs 2>/dev/null || true
@@ -86,32 +114,33 @@ cmd_up() {
       ANDROID_TZDATA_ROOT=/apex/com.android.tzdata \
       EXTERNAL_STORAGE=/sdcard \
       ASEC_MOUNTPOINT=/mnt/asec \
+      '"$_dd_env"' \
       HL_GMS_MODE="'"${HL_GMS_MODE:-none}"'" HL_ENABLE_IMS="'"${HL_ENABLE_IMS:-1}"'" HL_ENABLE_HNCAMERA="'"${HL_ENABLE_HNCAMERA:-1}"'" HL_ENABLE_NFC="'"${HL_ENABLE_NFC:-1}"'" HL_ENABLE_SUSFS="'"${HL_ENABLE_SUSFS:-1}"'" \
       /system/bin/sh "'"$RT"'/switch.sh" >"'"$STAGE"'/hl_switch.log" 2>&1
   ' </dev/null >/dev/null 2>&1 &
-  echo "hl: switching to LineageOS 23.2 in background (~25-35s). Log: $STAGE/hl_switch.log"
+  echo "hl: switching to $(get_guest_os_name) in background (~25-35s). Log: $STAGE/hl_switch.log"
 }
 
 cmd_back() {
   ensure_root
   escape_cgroup
   if ! is_guest_active && ! is_same_boot_session; then
-    echo "hl: already running MagicOS 10 (host)"
+    echo "hl: already running $(get_host_os_name) (host)"
     exit 0
   fi
   setsid nsenter -t 1 -m -- /system/bin/sh -c '
     trap "" HUP TERM
     echo $$ > /sys/fs/cgroup/cgroup.procs 2>/dev/null || echo $$ > /dev/cpuset/cgroup.procs 2>/dev/null || true
-    HL_RETURN_INPLACE=1 /system/bin/sh "'"$RT"'/return.sh" >"'"$STAGE"'/hl_return.log" 2>&1
+    HL_DATA_DIR="'"$GDATA"'" HL_RETURN_INPLACE=1 /system/bin/sh "'"$RT"'/return.sh" >"'"$STAGE"'/hl_return.log" 2>&1
   ' </dev/null >/dev/null 2>&1 &
-  echo "hl: returning in-place to MagicOS 10 (~15-20s, temp root preserved). Log: $STAGE/hl_return.log"
+  echo "hl: returning in-place to $(get_host_os_name) (~15-20s, temp root preserved). Log: $STAGE/hl_return.log"
 }
 
 cmd_reboot() {
   ensure_root
   escape_cgroup
   if ! is_guest_active; then
-    echo "hl: performing clean reboot to stock MagicOS 10."
+    echo "hl: performing clean reboot to stock $(get_host_os_name)."
     sync
     setprop sys.powerctl reboot,userrequested 2>/dev/null || reboot
     exit 0
@@ -119,9 +148,9 @@ cmd_reboot() {
   setsid nsenter -t 1 -m -- /system/bin/sh -c '
     trap "" HUP TERM
     echo $$ > /sys/fs/cgroup/cgroup.procs 2>/dev/null || echo $$ > /dev/cpuset/cgroup.procs 2>/dev/null || true
-    HL_RETURN_INPLACE=0 /system/bin/sh "'"$RT"'/return.sh" >"'"$STAGE"'/hl_return.log" 2>&1
+    HL_DATA_DIR="'"$GDATA"'" HL_RETURN_INPLACE=0 /system/bin/sh "'"$RT"'/return.sh" >"'"$STAGE"'/hl_return.log" 2>&1
   ' </dev/null >/dev/null 2>&1 &
-  echo "hl: performing clean reboot back to stock MagicOS 10. Log: $STAGE/hl_return.log"
+  echo "hl: performing clean reboot back to stock $(get_host_os_name). Log: $STAGE/hl_return.log"
 }
 
 cmd_status() {
@@ -138,9 +167,9 @@ cmd_status() {
   if [ -n "$_lp" ] && kill -0 "$_lp" 2>/dev/null; then
     os_name="Transitioning (switch/return in progress)"
   elif [ -n "$hlinst" ] || is_same_boot_session; then
-    os_name="LineageOS 23.2 (guest)"
+    os_name="$(get_guest_os_name) (guest)"
   else
-    os_name="MagicOS 10 (host)"
+    os_name="$(get_host_os_name) (host)"
   fi
   if [ -n "$gp" ] && [ -n "$hlinst" ]; then
     nfc_state=$(timeout 5 nsenter -t "$gp" -m -- dumpsys nfc 2>/dev/null | sed -n 's/.*mState=\([^ ]*\).*/\1/p' | head -n 1)
@@ -180,7 +209,7 @@ cmd_logs() {
 
 cmd_mods() {
   ensure_root
-  local mdir="$STAGE/data/adb/modules" id tag
+  local mdir="$GDATA/adb/modules" id tag
   echo "=== Guest Modules ($mdir) ==="
   if [ ! -d "$mdir" ]; then
     echo "(not provisioned yet)"
@@ -210,6 +239,10 @@ cmd_reload() {
     cmd_up
     return 0
   fi
+  local _dd_env=""
+  if [ "$GDATA" != "$STAGE/data" ]; then
+    _dd_env="HL_DATA_DIR=$GDATA"
+  fi
   setsid nsenter -t 1 -m -- /system/bin/sh -c '
     trap "" HUP TERM
     echo $$ > /sys/fs/cgroup/cgroup.procs 2>/dev/null || echo $$ > /dev/cpuset/cgroup.procs 2>/dev/null || true
@@ -227,6 +260,7 @@ cmd_reload() {
       ANDROID_TZDATA_ROOT=/apex/com.android.tzdata \
       EXTERNAL_STORAGE=/sdcard \
       ASEC_MOUNTPOINT=/mnt/asec \
+      '"$_dd_env"' \
       HL_GUEST_ONLY=1 /system/bin/sh "'"$RT"'/return.sh" >"'"$STAGE"'/hl_return.log" 2>&1 &&
     env -i \
       PATH=/system/bin:/system/xbin \
@@ -242,6 +276,7 @@ cmd_reload() {
       ANDROID_TZDATA_ROOT=/apex/com.android.tzdata \
       EXTERNAL_STORAGE=/sdcard \
       ASEC_MOUNTPOINT=/mnt/asec \
+      '"$_dd_env"' \
       HL_FROM_RELOAD=1 HL_GMS_MODE="'"${HL_GMS_MODE:-none}"'" HL_ENABLE_IMS="'"${HL_ENABLE_IMS:-1}"'" HL_ENABLE_HNCAMERA="'"${HL_ENABLE_HNCAMERA:-1}"'" HL_ENABLE_NFC="'"${HL_ENABLE_NFC:-1}"'" HL_ENABLE_SUSFS="'"${HL_ENABLE_SUSFS:-1}"'" \
       /system/bin/sh "'"$RT"'/switch.sh" >"'"$STAGE"'/hl_switch.log" 2>&1
   ' </dev/null >/dev/null 2>&1 &
@@ -288,6 +323,23 @@ cmd_power() {
   fi
   echo "$freezer"
   echo "$doze"
+  echo "=== WATCHDOG, GPU BOOST & DISPLAY ==="
+  echo "userpet_disable=$(cat /proc/hangdetect/userpet_disable 2>/dev/null || echo ?) hungtask=$(cat /sys/kernel/hungtask/enable 2>/dev/null || echo ?)/$(cat /sys/kernel/hungtask/ctl_hung_task_panic 2>/dev/null || echo ?) min_pwrlevel_mode=$(stat -c '%a' /sys/class/kgsl/kgsl-3d0/min_pwrlevel 2>/dev/null || echo ?)"
+  local latest_tb tb_dir sf_info
+  tb_dir="$GDATA/tombstones"
+  [ -d "$tb_dir" ] || tb_dir="/data/tombstones"
+  latest_tb=$(ls -t "$tb_dir"/tombstone_* 2>/dev/null | grep -v '\.pb$' | head -n 1 || true)
+  if [ -n "$latest_tb" ]; then
+    echo "latest_tombstone=$(basename "$latest_tb") $(stat -c '%y' "$latest_tb" 2>/dev/null | cut -d. -f1)"
+  else
+    echo "latest_tombstone=none"
+  fi
+  if [ -n "$gp" ] && [ -n "$hlinst" ]; then
+    sf_info=$(timeout 5 nsenter -t "$gp" -m -- /system/bin/dumpsys SurfaceFlinger 2>/dev/null | grep -E "activeMode=|Total missed frame count:|HWC missed frame count:|GPU missed frame count:" | head -n 4 || true)
+  else
+    sf_info=$(timeout 5 dumpsys SurfaceFlinger 2>/dev/null | grep -E "activeMode=|Total missed frame count:|HWC missed frame count:|GPU missed frame count:" | head -n 4 || true)
+  fi
+  [ -n "$sf_info" ] && printf '%s\n' "$sf_info"
 }
 
 cmd_bypass() {
@@ -365,8 +417,8 @@ cmd_grant_tile() {
   [ -x "$ksud" ] || { echo "hl grant-tile: missing $ksud" >&2; exit 1; }
 
   # Prefer Guest packages.list when invoked from Host, fall back to active /data & pm
-  if [ -r "$STAGE/data/system/packages.list" ]; then
-    uid=$(awk -v p="$pkg" '$1==p{print $2; exit}' "$STAGE/data/system/packages.list" 2>/dev/null)
+  if [ -r "$GDATA/system/packages.list" ]; then
+    uid=$(awk -v p="$pkg" '$1==p{print $2; exit}' "$GDATA/system/packages.list" 2>/dev/null)
   fi
   if [ -z "$uid" ] && [ -r /data/system/packages.list ]; then
     uid=$(awk -v p="$pkg" '$1==p{print $2; exit}' /data/system/packages.list 2>/dev/null)
@@ -398,7 +450,7 @@ EOF
 cmd_install_termux() {
   ensure_root
   local d owner ctx dst count=0
-  for d in "$STAGE/data/user/0/com.termux/files/usr/bin" "/data/user/0/com.termux/files/usr/bin"; do
+  for d in "$GDATA/user/0/com.termux/files/usr/bin" "/data/user/0/com.termux/files/usr/bin"; do
     [ -d "$d" ] || continue
     owner=$(stat -c '%u:%g' "$d" 2>/dev/null || echo "")
     ctx=$(ls -ldZ "$d" 2>/dev/null | awk '{print $5}')
@@ -439,11 +491,11 @@ Usage: hl [command]
   bypass [arg]    Hardware bypass charging control: status (default) | on | off | toggle
   charge [arg]    3-mode charge speed control: status (default) | fast | balanced | slow | cycle
   grant-tile [p]  Dynamically resolve package UID and ensure KSU allow_su=true
-  u | up | start  Switch from MagicOS 10 to LineageOS 23.2
+  u | up | start  Switch from MagicOS host to LineageOS GSI
   r | reload      Direct Guest-to-Guest reload (~60-75s, skips MagicOS bounce)
   m | mods        List Guest KernelSU modules and their status
-  b | back        In-place return to MagicOS 10 (keeps temp root, ~15-20s)
-  reboot          Clean reboot back to stock MagicOS 10
+  b | back        In-place return to MagicOS host (keeps temp root, ~15-20s)
+  reboot          Clean reboot back to stock MagicOS host
   logs            Show tail of guest_boot.log, switch.log, return.log
   install-termux  Install 'hl' wrapper into both Guest & Host Termux
   help            Show this help

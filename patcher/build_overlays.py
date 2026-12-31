@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 honorlineage build_overlays.py — Clean Honor 400 (DNY-NX9) patcher pipeline
-for LineageOS 23.2 (Android 16) EXT4 GSI.
+for LineageOS 24.0 (Android 17) and LineageOS 23.2 (Android 16) EXT4 GSIs.
 
 Produces verified artifacts in honorlineage/out/ + manifest.sha256:
   - services_patched.jar (full safety guards + gvld + HonorQtiIms carve-out)
@@ -29,8 +29,8 @@ HONOR_GUARDS = HONOR_PATCHES / "guards"
 _JAVA_HOME = Path(os.environ.get("JAVA_HOME", str(Path.home() / ".local" / "opt" / "jdk21")))
 _SDK_ROOT = Path(os.environ.get("ANDROID_SDK_ROOT") or os.environ.get("ANDROID_HOME") or str(Path.home() / ".local" / "opt" / "android-sdk"))
 _NDK_HOME = Path(os.environ.get("ANDROID_NDK_HOME", str(_SDK_ROOT / "ndk" / "30.0.16248370")))
-_BUILD_TOOLS_VER = os.environ.get("ANDROID_BUILD_TOOLS_VER", "36.0.0")
-_ANDROID_API = os.environ.get("ANDROID_API", "36")
+_BUILD_TOOLS_VER = os.environ.get("ANDROID_BUILD_TOOLS_VER", "37.0.0")
+_ANDROID_API = os.environ.get("ANDROID_API", "37.0")
 APKTOOL = Path(os.environ.get("APKTOOL_JAR", str(BASE / "tools" / "patch" / "apktool.jar")))
 JAVA = _JAVA_HOME / "bin" / "java"
 JAVAC = _JAVA_HOME / "bin" / "javac"
@@ -152,36 +152,67 @@ def patch_honor_qti_ims_signature(smali_root: Path):
     rec_path = rec_matches[0]
     rec_txt = rec_path.read_text(errors="replace")
     if "hl_reconcile_not_qti_ims" not in rec_txt:
-        rec_target = (
-            "    invoke-static {v5, v6, v3, v7}, Lcom/android/server/pm/PackageManagerServiceUtils;->canJoinSharedUserId(Ljava/lang/String;Landroid/content/pm/SigningDetails;Lcom/android/server/pm/SharedUserSetting;I)Z\n"
-            "\n"
-            "    move-result v5\n"
-            "\n"
+        # Support both LineageOS 24.0 (A17) and LineageOS 23.2 (A16) register layouts cleanly
+        rec_target_a17 = (
+            "    invoke-static {v4, v5, v3, v6}, Lcom/android/server/pm/PackageManagerServiceUtils;->canJoinSharedUserId(Ljava/lang/String;Landroid/content/pm/SigningDetails;Lcom/android/server/pm/SharedUserSetting;I)Z\n\n"
+            "    move-result v4\n\n"
+            "    if-nez v4, :cond_1b"
+        )
+        rec_target_a16 = (
+            "    invoke-static {v5, v6, v3, v7}, Lcom/android/server/pm/PackageManagerServiceUtils;->canJoinSharedUserId(Ljava/lang/String;Landroid/content/pm/SigningDetails;Lcom/android/server/pm/SharedUserSetting;I)Z\n\n"
+            "    move-result v5\n\n"
             "    if-nez v5, :cond_19"
         )
-        if rec_txt.count(rec_target) != 1:
-            raise RuntimeError(f"Expected 1 reconcileSharedUser target in {rec_path}, found {rec_txt.count(rec_target)}")
-        rec_repl = (
-            rec_target
-            + "\n\n"
-            + "    # honorlineage: allow host org.codeaurora.ims ONLY from .../priv-app/HonorQtiIms without overwriting android.uid.phone certs\n"
-            + "    invoke-interface {v8}, Lcom/android/internal/pm/parsing/pkg/ParsedPackage;->getPackageName()Ljava/lang/String;\n\n"
-            + "    move-result-object v5\n\n"
-            + '    const-string v6, "org.codeaurora.ims"\n\n'
-            + "    invoke-virtual {v6, v5}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z\n\n"
-            + "    move-result v5\n\n"
-            + "    if-eqz v5, :hl_reconcile_not_qti_ims\n\n"
-            + "    invoke-interface {v8}, Lcom/android/internal/pm/parsing/pkg/ParsedPackage;->getPath()Ljava/lang/String;\n\n"
-            + "    move-result-object v5\n\n"
-            + "    if-eqz v5, :hl_reconcile_not_qti_ims\n\n"
-            + '    const-string v6, "/priv-app/HonorQtiIms"\n\n'
-            + "    invoke-virtual {v5, v6}, Ljava/lang/String;->contains(Ljava/lang/CharSequence;)Z\n\n"
-            + "    move-result v5\n\n"
-            + "    if-eqz v5, :hl_reconcile_not_qti_ims\n\n"
-            + "    goto :cond_1a\n\n"
-            + "    :hl_reconcile_not_qti_ims"
-        )
-        rec_path.write_text(rec_txt.replace(rec_target, rec_repl, 1))
+        if rec_txt.count(rec_target_a17) == 1:
+            rec_repl = (
+                rec_target_a17
+                + "\n\n"
+                + "    # honorlineage: allow host org.codeaurora.ims ONLY from .../priv-app/HonorQtiIms without overwriting android.uid.phone certs\n"
+                + "    invoke-interface/range {v21 .. v21}, Lcom/android/internal/pm/parsing/pkg/ParsedPackage;->getPackageName()Ljava/lang/String;\n\n"
+                + "    move-result-object v4\n\n"
+                + '    const-string v5, "org.codeaurora.ims"\n\n'
+                + "    invoke-virtual {v5, v4}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z\n\n"
+                + "    move-result v4\n\n"
+                + "    if-eqz v4, :hl_reconcile_not_qti_ims\n\n"
+                + "    invoke-interface/range {v21 .. v21}, Lcom/android/internal/pm/parsing/pkg/ParsedPackage;->getPath()Ljava/lang/String;\n\n"
+                + "    move-result-object v4\n\n"
+                + "    if-eqz v4, :hl_reconcile_not_qti_ims\n\n"
+                + '    const-string v5, "/priv-app/HonorQtiIms"\n\n'
+                + "    invoke-virtual {v4, v5}, Ljava/lang/String;->contains(Ljava/lang/CharSequence;)Z\n\n"
+                + "    move-result v4\n\n"
+                + "    if-eqz v4, :hl_reconcile_not_qti_ims\n\n"
+                + "    const/4 v6, 0x0\n\n"
+                + "    goto :goto_17\n\n"
+                + "    :hl_reconcile_not_qti_ims"
+            )
+            rec_path.write_text(rec_txt.replace(rec_target_a17, rec_repl, 1))
+        elif rec_txt.count(rec_target_a16) == 1:
+            rec_repl = (
+                rec_target_a16
+                + "\n\n"
+                + "    # honorlineage: allow host org.codeaurora.ims ONLY from .../priv-app/HonorQtiIms without overwriting android.uid.phone certs\n"
+                + "    invoke-interface {v8}, Lcom/android/internal/pm/parsing/pkg/ParsedPackage;->getPackageName()Ljava/lang/String;\n\n"
+                + "    move-result-object v5\n\n"
+                + '    const-string v6, "org.codeaurora.ims"\n\n'
+                + "    invoke-virtual {v6, v5}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z\n\n"
+                + "    move-result v5\n\n"
+                + "    if-eqz v5, :hl_reconcile_not_qti_ims\n\n"
+                + "    invoke-interface {v8}, Lcom/android/internal/pm/parsing/pkg/ParsedPackage;->getPath()Ljava/lang/String;\n\n"
+                + "    move-result-object v5\n\n"
+                + "    if-eqz v5, :hl_reconcile_not_qti_ims\n\n"
+                + '    const-string v6, "/priv-app/HonorQtiIms"\n\n'
+                + "    invoke-virtual {v5, v6}, Ljava/lang/String;->contains(Ljava/lang/CharSequence;)Z\n\n"
+                + "    move-result v5\n\n"
+                + "    if-eqz v5, :hl_reconcile_not_qti_ims\n\n"
+                + "    goto :cond_1a\n\n"
+                + "    :hl_reconcile_not_qti_ims"
+            )
+            rec_path.write_text(rec_txt.replace(rec_target_a16, rec_repl, 1))
+        else:
+            raise RuntimeError(
+                f"Expected 1 reconcileSharedUser target in {rec_path}, "
+                f"found a17={rec_txt.count(rec_target_a17)} a16={rec_txt.count(rec_target_a16)}"
+            )
         print(f"      Applied HonorQtiIms reconcile carve-out in {rec_path.relative_to(smali_root)}")
     return True
 
@@ -367,7 +398,7 @@ def check_microg_spoof(smali_root: Path):
         t = p.read_text(errors="replace")
         if "FAKE_PACKAGE_SIGNATURE" in t or "isMicrogSigned" in t or "generateFakeSignature" in t:
             hits.append(str(p.relative_to(smali_root)))
-    print(f"      LineageOS 23.2 built-in microG signature spoofing hits: {len(hits)} {hits[:5]}")
+    print(f"      LineageOS built-in microG signature spoofing hits: {len(hits)} {hits[:5]}")
     return len(hits) > 0
 
 
@@ -386,6 +417,9 @@ def patch_microg_spoof_user_build(smali_root: Path):
         "    return v1"
     )
     if txt.count(target) != 1:
+        if "isMicrogSigned" not in txt:
+            print("      INFO: microg_spoof_user_build skipped (isMicrogSigned moved out of ComputerEngine.smali in A17)")
+            return
         raise RuntimeError(f"Expected 1 isDebuggable gate inside ComputerEngine.isMicrogSigned, found {txt.count(target)}")
     repl = (
         "    # honorlineage: allow LineageOS built-in strict MICROG_REAL_SIGNATURE spoofing with ro.debuggable=0\n"
@@ -457,6 +491,9 @@ def patch_services_jar():
     honor_fp_smali = compile_java_to_smali(
         HONOR_GUARDS / "HonorGuestFp.java", compiled_dir / "HonorGuestFp.smali"
     )
+    honor_rec_scene_smali = compile_java_to_smali(
+        HONOR_GUARDS / "HonorGuestRecordScene.java", compiled_dir / "HonorGuestRecordScene.smali"
+    )
 
     # Check microG spoof support
     has_spoof = check_microg_spoof(dec)
@@ -480,6 +517,7 @@ def patch_services_jar():
         "guest_no_wipe_secrets.py",
         "guest_no_update_engine.py",
         "guest_own_vold.py",
+        "honor_guest_record_scene.py",
     }
     patches = [
         ("honor_storage_guards.py", [str(dec)]),
@@ -501,6 +539,7 @@ def patch_services_jar():
         ("guest_local_lock.py", [str(dec), str(guest_lock_smali)]),
         ("honor_guest_fp.py", [str(dec), str(honor_fp_smali)]),
         ("guest_fp_own_cleanup.py", [str(dec)]),
+        ("honor_guest_record_scene.py", [str(dec), str(honor_rec_scene_smali)]),
     ]
     applied = []
     skipped = []
@@ -563,6 +602,7 @@ def patch_camera_abi():
         "createDefaultRequest": 26,
         "isSessionConfigurationWithParametersSupported": 27,
         "getSessionCharacteristics": 28,
+        "warmUp": 29,
     }
     diffs = {}
     for name, hcode in honor_shifted.items():
@@ -715,25 +755,21 @@ def patch_honor_apex_and_res_hooks(smali_root: Path):
         raise RuntimeError(f"Expected 1 PackageInfoUtils.smali, found {len(pi_matches)}")
     pi_path = pi_matches[0]
     pi_txt = pi_path.read_text(errors="replace")
-    pi_target = (
-        "    check-cast p0, [Ljava/lang/String;\n\n"
-        "    :goto_1\n"
-        "    iput-object p0, v1, Landroid/content/pm/ApplicationInfo;->sharedLibraryFiles:[Ljava/lang/String;\n\n"
-        "    .line 492\n"
-        "    invoke-virtual {p2}, Ljava/util/ArrayList;->isEmpty()Z"
+    pi_pat = re.compile(
+        r"(    check-cast p0, \[Ljava/lang/String;\s+:goto_1\s+iput-object p0, ([pv]\d+), Landroid/content/pm/ApplicationInfo;->sharedLibraryFiles:\[Ljava/lang/String;\s+)(?:\.line \d+\s+)?(invoke-virtual \{p2\}, Ljava/util/ArrayList;->isEmpty\(\)Z)"
     )
-    if pi_txt.count(pi_target) != 1:
-        raise RuntimeError(f"Expected 1 sharedLibraryFiles site in {pi_path}, found {pi_txt.count(pi_target)}")
+    pi_matches_re = list(pi_pat.finditer(pi_txt))
+    if len(pi_matches_re) != 1:
+        raise RuntimeError(f"Expected 1 sharedLibraryFiles site in {pi_path}, found {len(pi_matches_re)}")
+    m_pi = pi_matches_re[0]
+    ai_reg = m_pi.group(2)
     pi_repl = (
-        "    check-cast p0, [Ljava/lang/String;\n\n"
-        "    :goto_1\n"
-        "    iput-object p0, v1, Landroid/content/pm/ApplicationInfo;->sharedLibraryFiles:[Ljava/lang/String;\n\n"
-        "    invoke-static {v1}, Lcom/android/server/pm/HonorApexBinderProxy;->appendHonorResLibrary(Landroid/content/pm/ApplicationInfo;)V\n\n"
-        "    .line 492\n"
-        "    invoke-virtual {p2}, Ljava/util/ArrayList;->isEmpty()Z"
+        f"{m_pi.group(1)}"
+        f"invoke-static {{{ai_reg}}}, Lcom/android/server/pm/HonorApexBinderProxy;->appendHonorResLibrary(Landroid/content/pm/ApplicationInfo;)V\n\n"
+        f"    {m_pi.group(3)}"
     )
-    pi_path.write_text(pi_txt.replace(pi_target, pi_repl, 1))
-    print(f"      OK: appendHonorResLibrary hooked in {pi_path.relative_to(smali_root)}")
+    pi_path.write_text(pi_txt[:m_pi.start()] + pi_repl + pi_txt[m_pi.end():])
+    print(f"      OK: appendHonorResLibrary({ai_reg}) hooked in {pi_path.relative_to(smali_root)}")
 
 
 def patch_guest_own_installd(smali_root: Path):

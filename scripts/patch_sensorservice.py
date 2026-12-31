@@ -19,23 +19,31 @@ BASE = pathlib.Path(__file__).resolve().parent.parent
 DEFAULT_SRC = BASE / "work" / "orig" / "libsensorservice.so"
 DEFAULT_DST = BASE / "out" / "libsensorservice_patched.so"
 
-# Patch 1: convertToSensorEvent error-path adrp -> b 0x35a34 (return early instead of __assert2 abort)
-P1_SIG = bytes.fromhex("e3feffb063281e9161578052d8b90094")
-P1_OLD = bytes.fromhex("e3feffb0")
-P1_NEW = bytes.fromhex("e8ffff17")
+# Patch 1: convertToSensorEvent error-path adrp -> b early-return (instead of __assert2 abort)
+P1_VARIANTS = [
+    ("A16", bytes.fromhex("e3feffb063281e9161578052d8b90094"), bytes.fromhex("e3feffb0"), bytes.fromhex("e8ffff17")),
+    ("A17", bytes.fromhex("c3feff90638027916157805276a00094"), bytes.fromhex("c3feff90"), bytes.fromhex("e8ffff17")),
+]
 
-# Patch 2: cmp w8, #4; b.eq +8; cbnz w8, +0x1b8 (0x362bc); ldr s0, [x0, #0x18]; str s0, [x19]
-P2_SIG = bytes.fromhex("1f11007140000054c80d0035001840bd600200bd")
-P2_PATCH_OFFSET = 8
-P2_OLD = bytes.fromhex("c80d0035")
-P2_NEW = bytes.fromhex("1f2003d5")  # nop
+# Patch 2: cbnz w8, abort; ldr s0, [x0, #0x18]; str s0, [x19]; b early-return -> nop
+P2_VARIANTS = [
+    ("A16", bytes.fromhex("1f11007140000054c80d0035001840bd600200bd"), 8, bytes.fromhex("c80d0035"), bytes.fromhex("1f2003d5")),
+    ("A17", bytes.fromhex("c80e0035001840bd600200bd51feff17"), 0, bytes.fromhex("c80e0035"), bytes.fromhex("1f2003d5")),
+]
 
 
-def find_unique(data: bytes, sig: bytes, label: str) -> int:
-    count = data.count(sig)
-    if count != 1:
-        raise RuntimeError(f"{label}: expected 1 match for {sig.hex()}, found {count}")
-    return data.index(sig)
+def find_unique_variant(data: bytes, variants, label: str):
+    hits = []
+    for v in variants:
+        tag, sig = v[0], v[1]
+        c = data.count(sig)
+        if c == 1:
+            hits.append((v, data.index(sig)))
+        elif c > 1:
+            raise RuntimeError(f"{label} ({tag}): expected 1 match for {sig.hex()}, found {c}")
+    if len(hits) != 1:
+        raise RuntimeError(f"{label}: expected 1 matching variant, found {len(hits)}")
+    return hits[0]
 
 
 def main() -> int:
@@ -52,20 +60,23 @@ def main() -> int:
 
     buf = bytearray(src.read_bytes())
 
-    off1 = find_unique(buf, P1_SIG, "anti-abort guard")
-    assert buf[off1 : off1 + 4] == P1_OLD
-    buf[off1 : off1 + 4] = P1_NEW
+    (v1, off1) = find_unique_variant(buf, P1_VARIANTS, "anti-abort guard")
+    tag1, _, p1_old, p1_new = v1
+    assert buf[off1 : off1 + 4] == p1_old
+    buf[off1 : off1 + 4] = p1_new
 
-    off2 = find_unique(buf, P2_SIG, "Tag::data scalar fallback") + P2_PATCH_OFFSET
-    assert buf[off2 : off2 + 4] == P2_OLD
-    buf[off2 : off2 + 4] = P2_NEW
+    (v2, off2_base) = find_unique_variant(buf, P2_VARIANTS, "Tag::data scalar fallback")
+    tag2, _, p2_off, p2_old, p2_new = v2
+    off2 = off2_base + p2_off
+    assert buf[off2 : off2 + 4] == p2_old
+    buf[off2 : off2 + 4] = p2_new
 
     dst.parent.mkdir(parents=True, exist_ok=True)
     dst.write_bytes(buf)
     digest = hashlib.sha256(buf).hexdigest()
     print(f"Patched {src.name} -> {dst.name}")
-    print(f"  [1] anti-abort guard      @ {off1:#x}: {P1_OLD.hex()} -> {P1_NEW.hex()}")
-    print(f"  [2] Tag::data fallback    @ {off2:#x}: {P2_OLD.hex()} -> {P2_NEW.hex()}")
+    print(f"  [1] anti-abort guard ({tag1})      @ {off1:#x}: {p1_old.hex()} -> {p1_new.hex()}")
+    print(f"  [2] Tag::data fallback ({tag2})    @ {off2:#x}: {p2_old.hex()} -> {p2_new.hex()}")
     print(f"  SHA-256: {digest}")
     return 0
 

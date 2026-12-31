@@ -23,8 +23,8 @@ mkdir -p "$WORK" "$BASE/out"
 "$BT/aapt2" link \
   -I "$ANDROID_JAR" \
   --manifest "$SRC/AndroidManifest.xml" \
-  --min-sdk-version 36 \
-  --target-sdk-version 36 \
+  --min-sdk-version "${ANDROID_SDK_INT:-37}" \
+  --target-sdk-version "${ANDROID_SDK_INT:-37}" \
   --auto-add-overlay \
   -o "$WORK/unaligned.apk" \
   "$WORK/res.zip"
@@ -42,7 +42,7 @@ chmod 644 "$OUT_APK"
 
 echo "==> Built $OUT_APK"
 "$BT/aapt2" dump badging "$OUT_APK"
-"$BT/aapt2" dump resources "$OUT_APK" | grep -E "resource 0x|power_profile|config_automatic_brightness_available|config_evenDimmerEnabled|config_defaultPeakRefreshRate|config_mainBuiltInDisplayCutout|config_autoBrightnessDisplayValuesNits"
+"$BT/aapt2" dump resources "$OUT_APK" | grep -E "resource 0x|power_profile|config_automatic_brightness_available|config_evenDimmerEnabled|config_defaultPeakRefreshRate|config_mainBuiltInDisplayCutout|config_autoBrightnessDisplayValuesNits|rounded_corner_content_padding"
 
 if [ -f "$SRC/display_id_4630946177425694594.xml" ]; then
   cp -f "$SRC/display_id_4630946177425694594.xml" "$BASE/out/display_id_4630946177425694594.xml"
@@ -86,8 +86,8 @@ if [ -d "$SYSUI_SRC" ]; then
   "$BT/aapt2" link \
     -I "$ANDROID_JAR" \
     --manifest "$SYSUI_SRC/AndroidManifest.xml" \
-    --min-sdk-version 36 \
-    --target-sdk-version 36 \
+    --min-sdk-version "${ANDROID_SDK_INT:-37}" \
+    --target-sdk-version "${ANDROID_SDK_INT:-37}" \
     --auto-add-overlay \
     -o "$SYSUI_WORK/unaligned.apk" \
     "$SYSUI_WORK/res.zip"
@@ -103,5 +103,5 @@ if [ -d "$SYSUI_SRC" ]; then
   chmod 644 "$SYSUI_OUT"
   echo "==> Built $SYSUI_OUT"
   "$BT/aapt2" dump badging "$SYSUI_OUT"
-  "$BT/aapt2" dump resources "$SYSUI_OUT" | grep -E "resource 0x|config_screenRecorder"
+  "$BT/aapt2" dump resources "$SYSUI_OUT" | grep -E "resource 0x|config_screenRecorder|rounded_corner_content_padding"
 fi

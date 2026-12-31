@@ -181,7 +181,7 @@ prepare_gsi() {
   img="$(find "$BASE/gsi" -maxdepth 1 -type f -name '*.img' | sort | head -n 1 || true)"
   if [ -z "$img" ]; then
     echo "ERROR: No GSI image found in $BASE/gsi/" >&2
-    echo "       Place a LineageOS 23.2 ARM64 A/B EXT4 GSI at gsi/system.raw (or *.img)." >&2
+    echo "       Place a LineageOS 24.0 ARM64 A/B EXT4 GSI at gsi/system.raw (or *.img)." >&2
     echo "       See docs/INSTALL.md Section 3." >&2
     exit 1
   fi
@@ -302,8 +302,31 @@ fi
 
 if [ -n "$HL_SHIZUKU_APK" ]; then
   echo ""
-  echo "==> [opt] Patching Shizuku-Next APK for Guest mount namespace"
-  python3 "$BASE/scripts/patch_shizuku_guest.py" "$HL_SHIZUKU_APK" -o "$BASE/out/Shizuku-Next-guest.apk"
+  echo "==> [opt] Patching Shizuku-Next libshizuku.so for Guest mount namespace"
+  case "$HL_SHIZUKU_APK" in
+    *.apk)
+      SHIZUKU_SO_IN="$BASE/work/libshizuku.orig.so"
+      python3 - "$HL_SHIZUKU_APK" "$SHIZUKU_SO_IN" <<'PYEOF'
+import sys, zipfile
+from pathlib import Path
+
+apk_path, out_so = Path(sys.argv[1]), Path(sys.argv[2])
+out_so.parent.mkdir(parents=True, exist_ok=True)
+with zipfile.ZipFile(apk_path, "r") as zf:
+    for cand in ("lib/arm64-v8a/libshizuku.so", "lib/arm64/libshizuku.so"):
+        if cand in zf.namelist():
+            out_so.write_bytes(zf.read(cand))
+            print(f"    Extracted {cand} from {apk_path}")
+            break
+    else:
+        raise SystemExit(f"ERROR: libshizuku.so not found in {apk_path}")
+PYEOF
+      ;;
+    *)
+      SHIZUKU_SO_IN="$HL_SHIZUKU_APK"
+      ;;
+  esac
+  python3 "$BASE/scripts/patch_shizuku_guest.py" -i "$SHIZUKU_SO_IN" -o "$BASE/out/libshizuku.real" --write-wrapper "$BASE/out/libshizuku.so"
 fi
 
 echo ""

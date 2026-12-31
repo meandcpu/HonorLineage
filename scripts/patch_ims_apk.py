@@ -23,14 +23,14 @@ NEW_LINE = "invoke-direct {p0}, Landroid/telephony/PhoneStateListener;-><init>()
 def env_defaults() -> tuple[str, str, str, str, str]:
     java_home = os.environ.get("JAVA_HOME", str(Path.home() / ".local/opt/jdk21"))
     sdk_root = os.environ.get("ANDROID_SDK_ROOT") or os.environ.get("ANDROID_HOME") or str(Path.home() / ".local/opt/android-sdk")
-    bt_ver = os.environ.get("ANDROID_BUILD_TOOLS_VER", "36.0.0")
+    bt_ver = os.environ.get("ANDROID_BUILD_TOOLS_VER", "37.0.0")
     apktool_jar = os.environ.get("APKTOOL_JAR", str(BASE / "tools/patch/apktool.jar"))
     keystore = os.environ.get("HL_DEBUG_KEYSTORE", str(Path.home() / ".android/debug.keystore"))
     return java_home, sdk_root, bt_ver, apktool_jar, keystore
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Patch Honor ims.apk for LineageOS 23.2 VoLTE/IMS.")
+    parser = argparse.ArgumentParser(description="Patch Honor ims.apk for LineageOS VoLTE/IMS.")
     parser.add_argument("-i", "--input", type=Path, default=DEFAULT_SRC, help="Input ims.apk path")
     parser.add_argument("-o", "--output", type=Path, default=DEFAULT_DST, help="Output APK path")
     args = parser.parse_args()

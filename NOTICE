@@ -37,14 +37,15 @@ Modifications made by HonorLineage:
   - Updated patcher/guards/guest_local_lock.py to fall back to
     LockPatternUtils.invalidateCredentialTypeCache()V when
     LockSettingsService.invalidateCredentialTypeCaches(I)V is absent on
-    Android 16 / LineageOS 23.2.
+    Android 16/17 / LineageOS 23.2–24.0.
   - Adapted patcher/honor_storage_guards.py from OneOS's guest_storage_guards.py
     to permit per-app Installer.smali calls strictly to the isolated Guest
     hlinstld daemon inside pivot_root.
   - HonorLineage's session orchestration scripts (runtime/*), native helpers
     (native/*), and Honor-specific patchers (honor_guest_fp.py,
-    HonorGuestFp.java) were written independently for the Honor 400 (DNY-NX9)
-    and do not redistribute OneLineage scripts.
+    HonorGuestFp.java, honor_guest_record_scene.py,
+    HonorGuestRecordScene.java) were written independently for the Honor 400
+    (DNY-NX9) and do not redistribute OneLineage scripts.
 
 Architectural Inspiration — OneLineage:
   HonorLineage is inspired by the container hot-switch concept pioneered by

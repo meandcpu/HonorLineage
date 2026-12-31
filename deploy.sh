@@ -43,7 +43,7 @@ adb get-state >/dev/null
 ROOT_ID="$(adb shell "su -c id" 2>/dev/null || true)"
 if ! echo "$ROOT_ID" | grep -q "uid=0"; then
   echo "ERROR: root check failed (got: $ROOT_ID)" >&2
-  echo "       Ensure DFRoot + KernelSU Next temp root is active and shell has su permission." >&2
+  echo "       Ensure Sesame Root + KernelSU Next temp root is active and shell has su permission." >&2
   exit 1
 fi
 echo "    Root OK: $ROOT_ID"
@@ -118,12 +118,12 @@ echo "=========================================="
 echo "  Deploy Complete!"
 echo "=========================================="
 echo "Next steps:"
-echo "  1. Start LineageOS 23.2:   adb shell \"su -c 'hl up'\""
+echo "  1. Start LineageOS 24.0:   adb shell \"su -c 'hl up'\""
 echo "  2. Wait ~30-45 seconds for first boot."
 echo "  3. Optional Termux menu:   adb shell \"su -c 'hl install-termux'\""
 if [ -f "$BASE/out/HonorBypassTile.apk" ]; then
   echo "  4. Optional Charge app:    adb install -r out/HonorBypassTile.apk && adb shell \"su -c 'hl grant-tile'\""
 fi
 echo ""
-echo "To return to MagicOS 10 while keeping temp root: adb shell \"su -c 'hl back'\""
+echo "To return to MagicOS 11 while keeping temp root: adb shell \"su -c 'hl back'\""
 echo "To fully reset to stock MagicOS:                 adb reboot"

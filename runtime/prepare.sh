@@ -100,7 +100,8 @@ echo 0 > /proc/sys/kernel/softlockup_panic 2>/dev/null || true
 echo 0 > /proc/sys/kernel/hung_task_panic 2>/dev/null || true
 
 # 2. Loop mount & idempotently bake system.raw patches (before host binds!)
-mkdir -p "$ROOTFS" "$STAGE/data"
+GDATA="${HL_DATA_DIR:-$STAGE/data}"
+mkdir -p "$ROOTFS" "$GDATA"
 
 HOST_NS_SIGNER=$(grep -o '<signer signature="[0-9a-fA-F]*"><seinfo value="network_stack"/></signer>' /system/etc/selinux/plat_mac_permissions.xml 2>/dev/null | head -n 1)
 _h_fp=$(getprop ro.build.fingerprint 2>/dev/null || echo "")
@@ -125,7 +126,7 @@ _sys_hashes=$(
     [ -f "$OUT/libcamera_client_patched.so" ] && sha256sum "$OUT/libcamera_client_patched.so" 2>/dev/null
   fi
 )
-SYS_PATCH_SIG=$(printf 'v1|cam=%s|fp=%s|desc=%s|disp=%s|sp=%s|u=%s|h=%s|b=%s|m=%s|d=%s|ns=%s\n%s\n' \
+SYS_PATCH_SIG=$(printf 'v2|cam=%s|fp=%s|desc=%s|disp=%s|sp=%s|u=%s|h=%s|b=%s|m=%s|d=%s|ns=%s\n%s\n' \
   "${HL_GUEST_CAMERA:-1}" "$_h_fp" "$_h_desc" "$_h_disp" "$_h_sp" "$_h_user" "$_h_host" \
   "$_h_brand" "$_h_model" "$_h_dev" "$HOST_NS_SIGNER" "$_sys_hashes" | sha256sum | awk '{print $1}')
 CUR_SYS_SIG=$(cat "$STAGE/system_patch.sig" 2>/dev/null || echo "")
@@ -228,7 +229,9 @@ if ! grep -q " $ROOTFS " /proc/mounts 2>/dev/null; then
         /^ro\.lineage\./ { next }
         /^persist\.sys\.phh\./ { next }
         /^ro\.build\.type=/ { print "ro.build.type=user"; next }
+        /^ro\.build\.tags=/ { print "ro.build.tags=release-keys"; next }
         /^ro\.system\.build\.type=/ { print "ro.system.build.type=user"; next }
+        /^ro\.system\.build\.tags=/ { print "ro.system.build.tags=release-keys"; next }
         /^ro\.build\.flavor=/ { print "ro.build.flavor=magic-user"; next }
         /^ro\.product\.system\.name=/ { print "ro.product.system.name=" mdl; next }
         /^ro\.product\.system\.brand=/ { print "ro.product.system.brand=" brd; next }
@@ -262,8 +265,10 @@ if ! grep -q " $ROOTFS " /proc/mounts 2>/dev/null; then
         /^ro\.product\.product\.model=/ { print "ro.product.product.model=" mdl; next }
         /^ro\.product\.product\.name=/ { print "ro.product.product.name=" mdl; next }
         /^ro\.product\.build\.type=/ { print "ro.product.build.type=user"; next }
+        /^ro\.product\.build\.tags=/ { print "ro.product.build.tags=release-keys"; next }
         fp != "" && /^ro\.product\.build\.fingerprint=/ { print "ro.product.build.fingerprint=" fp; next }
         /^ro\.build\.type=/ { print "ro.build.type=user"; next }
+        /^ro\.build\.tags=/ { print "ro.build.tags=release-keys"; next }
         /^ro\.build\.flavor=/ { print "ro.build.flavor=magic-user"; next }
         sp != "" && /^ro\.build\.version\.security_patch=/ { print "ro.build.version.security_patch=" sp; next }
         /^ro\.build\.user=/ { print "ro.build.user=" usr; next }
@@ -277,6 +282,30 @@ if ! grep -q " $ROOTFS " /proc/mounts 2>/dev/null; then
         bake_sys_file "$STAGE/product_build_prop_clean" "$ROOTFS/system/product/etc/build.prop" 0600 u:object_r:system_file:s0
       fi
     fi
+
+    # Remove duplicate universal GSI GApps/microG/IMS payloads so only curated
+    # HL_GMS_MODE + HonorQtiIms are present (also frees ~300MB inside system.raw).
+    for _dup in \
+      system/product/apex/com.google.android.gmssystem.prodvic.apex \
+      system/product/priv-app/Phonesky \
+      system/product/priv-app/GooglePartnerSetup \
+      system/system_ext/priv-app/GoogleServicesFramework \
+      system/product/etc/gsi_payloads/ims \
+      system/product/etc/gsi_payloads/microg \
+      system/product/etc/permissions/privapp-permissions-google-product.xml \
+      system/product/etc/permissions/privapp-permissions-mtg.xml \
+      system/system_ext/etc/permissions/privapp-permissions-google-system_ext.xml \
+      system/product/etc/sysconfig/google.xml \
+      system/product/etc/sysconfig/sysconfig-mtg.xml \
+      system/product/etc/sysconfig/google-hiddenapi-package-allowlist.xml \
+      system/product/etc/sysconfig/allowed_apex_com.google.android.gmssystem.xml \
+      system/product/etc/default-permissions/default-permissions-google.xml \
+      system/product/etc/default-permissions/default-permissions-mtg.xml; do
+      if [ -e "$ROOTFS/$_dup" ]; then
+        assert_inside_rootfs "$ROOTFS/$_dup"
+        rm -rf "$ROOTFS/$_dup"
+      fi
+    done
 
     bake_sys_file "$OUT/services_patched.jar" "$ROOTFS/system/framework/services.jar" 0644 u:object_r:system_file:s0
     [ -f "$OUT/libstagefright_patched.so" ] && \
@@ -349,7 +378,7 @@ for hp in product_h cust version preas; do
 done
 safe_bind --rbind /mnt          "$ROOTFS/mnt"          0
 
-# 3b. Guest /apex: pack LineageOS 23.2 GSI APEX payloads + host stub dirs into single RO ext4 apex.raw
+# 3b. Guest /apex: pack LineageOS GSI APEX payloads + host stub dirs into single RO ext4 apex.raw
 if grep -q " $ROOTFS/system/apex " /proc/mounts 2>/dev/null; then
   "$BB" mount --make-rprivate "$ROOTFS/system/apex" 2>/dev/null || true
   "$BB" umount -l "$ROOTFS/system/apex" 2>/dev/null || true
@@ -389,7 +418,7 @@ fix_apex_selinux() {
 APEX_UNPACK="$STAGE/apex_unpacked"
 APEX_MNT="$STAGE/apex_mnt"
 mkdir -p "$APEX_UNPACK" "$APEX_MNT"
-GSI_APEX_LIST="art i18n runtime sdkext conscrypt tzdata nfcservices crashrecovery extservices permission wifi appsearch mediaprovider adservices rkpd healthfitness ondevicepersonalization configinfrastructure bt telephonycore media media.swcodec resolv ipsec os.statsd scheduling profiling uprobestats"
+GSI_APEX_LIST="art i18n runtime sdkext conscrypt tzdata nfcservices crashrecovery extservices permission wifi appsearch mediaprovider adservices rkpd healthfitness ondevicepersonalization configinfrastructure bt telephonycore media media.swcodec resolv ipsec os.statsd scheduling profiling uprobestats npumanager webapp"
 APEX_EXTRACTED=0
 for name in $GSI_APEX_LIST; do
   full="com.android.$name"
@@ -441,7 +470,7 @@ for name in $GSI_APEX_LIST; do
   APEX_EXTRACTED=$((APEX_EXTRACTED + 1))
 done
 
-rm -f "$STAGE/data/apex/active/com.android.nfcservices.apex" "$STAGE/data/apex/active/com.android.telephonycore.apex" 2>/dev/null || true
+rm -f "$GDATA/apex/active/com.android.nfcservices.apex" "$GDATA/apex/active/com.android.telephonycore.apex" 2>/dev/null || true
 if [ ! -s "$STAGE/nfcservices.apex" ]; then
   if [ -f "$ROOTFS/system/apex/com.android.nfcservices.capex" ]; then
     "$BB" unzip -p "$ROOTFS/system/apex/com.android.nfcservices.capex" original_apex > "$STAGE/nfcservices.apex" 2>/dev/null || rm -f "$STAGE/nfcservices.apex"
@@ -602,7 +631,7 @@ done
   safe_bind --bind /system_ext/apex "$ROOTFS/system/system_ext/apex" 1
 
 # Expose host /product/apex into $ROOTFS/system/product/apex via tmpfs farm_dir
-# (LineageOS 23.2 GSI has no /system/product/apex, while host apexd reports /product/apex/*.apex)
+# (LineageOS GSI may have no /system/product/apex, while host apexd reports /product/apex/*.apex)
 farm_dir() {
   local fd_t="$1" fd_w="$2" extra="$3" fd_f="$2/farm" fd_o="$2/orig" fd_e fd_n
   assert_inside_rootfs "$fd_t"
@@ -753,10 +782,10 @@ XML
       else
         cp -f /system_ext/priv-app/ims/ims.apk "$OV_SRC/priv-app/HonorQtiIms/HonorQtiIms.apk"
       fi
-      for lib in libimsmedia_jni.so libimscamera_jni.so lib-imsvt.so lib-imsvideocodec.so lib-imsvtutils.so lib-imsvtextutils.so; do
+      for lib in libimsmedia_jni.so libimscamera_jni.so libSurfaceUtil_jni.so lib-imsvt.so lib-imsvideocodec.so lib-imsvtutils.so lib-imsvtextutils.so; do
         [ -f "/system_ext/lib64/$lib" ] && cp -f "/system_ext/lib64/$lib" "$OV_SRC/lib64/$lib"
       done
-      for lib in libimsmedia_jni.so libimscamera_jni.so; do
+      for lib in libimsmedia_jni.so libimscamera_jni.so libSurfaceUtil_jni.so; do
         [ -f "/system_ext/lib64/$lib" ] && cp -f "/system_ext/lib64/$lib" "$OV_SRC/priv-app/HonorQtiIms/lib/arm64/$lib"
       done
       for j in ims-ext-common.jar qti-telephony-hidl-wrapper.jar qti-telephony-utils.jar; do
@@ -922,11 +951,11 @@ XML
 </exceptions>
 XML
       say "Staged official microG GmsCore + FakeStore + privapp/sysconfig/default-permissions"
-    elif [ "$HL_GMS_MODE" = "gapps" ] && [ -d "$STAGE/gapps/priv-app" ]; then
-      /system/bin/cp -af "$STAGE/gapps/." "$OV_SRC/" || die "copy curated Core GApps into OV_SRC failed"
-      say "Staged Minimal Core GApps (PrebuiltGmsCore, Phonesky, GoogleServicesFramework, configs)"
     elif [ "$HL_GMS_MODE" = "gapps" ] && [ -d "$STAGE/gapps/core/priv-app" ]; then
       /system/bin/cp -af "$STAGE/gapps/core/." "$OV_SRC/" || die "copy curated Core GApps into OV_SRC failed"
+      say "Staged Minimal Core GApps (PrebuiltGmsCore, Phonesky, GoogleServicesFramework, configs)"
+    elif [ "$HL_GMS_MODE" = "gapps" ] && [ -d "$STAGE/gapps/priv-app" ]; then
+      /system/bin/cp -af "$STAGE/gapps/." "$OV_SRC/" || die "copy curated Core GApps into OV_SRC failed"
       say "Staged Minimal Core GApps (PrebuiltGmsCore, Phonesky, GoogleServicesFramework, configs)"
     fi
 
@@ -973,7 +1002,7 @@ XML
         done
       ) | sha256sum | awk '{print $1}'
     )
-    SEXT_SIG="v5|ims=${HL_ENABLE_IMS}|cam=${HL_ENABLE_HNCAMERA}|nfc=${HL_ENABLE_NFC}|gms=${HL_GMS_MODE}|files=${SEXT_FILES_HASH}"
+    SEXT_SIG="v7|ims=${HL_ENABLE_IMS}|cam=${HL_ENABLE_HNCAMERA}|nfc=${HL_ENABLE_NFC}|gms=${HL_GMS_MODE}|files=${SEXT_FILES_HASH}"
     CUR_SEXT_SIG=$(cat "$STAGE/system_ext.sig" 2>/dev/null || echo "")
 
     if [ ! -s "$STAGE/system_ext.raw" ] || [ "$CUR_SEXT_SIG" != "$SEXT_SIG" ]; then
@@ -1115,7 +1144,7 @@ XML
 fi
 
 # 5b. Provision isolated Guest /data/adb + hl_metamodule + Stealth RO ext4 Guest Module Engine
-GDATA="$STAGE/data"
+GDATA="${HL_DATA_DIR:-$STAGE/data}"
 mkdir -p "$GDATA/adb/ksu/bin" "$GDATA/adb/ksu/lib" "$GDATA/adb/ksu/module_configs" \
          "$GDATA/adb/ksu/profile/templates" "$GDATA/adb/modules/hl_metamodule" \
          "$GDATA/adb/modules_update" "$GDATA/adb/service.d" \
@@ -1225,15 +1254,18 @@ patch_ksud_guest_ns() {
   mv -f "$_f.tmp" "$_f"
 }
 
+# Clear read-only (0444) libsu DCL cache jar & patch libksud.so for any installed KSU manager (including spoofed packages)
 patch_ksud_guest_ns "$GDATA/adb/ksud" || say "WARN: patch_ksud_guest_ns failed on $GDATA/adb/ksud"
-# Auto-detect any KernelSU / KernelSU Next manager package (including randomized/spoofed package names)
-for _klib in "$GDATA"/app/*/*/lib/arm64/libksud.so; do
+for _klib in "$GDATA"/app/*/*/lib/arm64/libksud.so \
+             "$GDATA"/app/*/lib/arm64/libksud.so; do
   [ -f "$_klib" ] || continue
+  patch_ksud_guest_ns "$_klib" || say "WARN: patch_ksud_guest_ns failed on $_klib"
   _kpkg_dir=$(basename "$(dirname "$(dirname "$(dirname "$_klib")")")")
   _kpkg="${_kpkg_dir%%-*}"
   [ -n "$_kpkg" ] && rm -f "$GDATA/user_de/0/$_kpkg/cache/main.jar" 2>/dev/null || true
-  patch_ksud_guest_ns "$_klib"
 done
+rm -f "$GDATA"/user_de/0/com.rifsxd.ksunext*/cache/main.jar \
+      "$GDATA"/user_de/0/me.weishu.kernelsu*/cache/main.jar 2>/dev/null || true
 
 GMOD_MNT="$STAGE/guest_mods_mnt"
 GMOD_SPEC=""
@@ -1479,7 +1511,7 @@ mv -f "$TMP_CUR" "$PREV" 2>/dev/null || true
 if [ "$created" -gt 0 ] || [ "$realigned" -gt 0 ]; then
   for root in /data/user/0 /data/user_de/0; do
     [ -d "$root" ] || continue
-    find "$root" -type f \( -name '*.apk' -o -name '*.jar' -o -name '*.dex' \) -perm -0200 -exec chmod a-w {} + 2>/dev/null || true
+    find "$root" -type f \( -name '*.apk' -o -name '*.jar' -o -name '*.dex' \) ! -path '*/cache/main.jar' -perm -0200 -exec chmod a-w {} + 2>/dev/null || true
   done
   echo "[ensure_app_storage] created=$created realigned=$realigned"
 fi
@@ -1711,7 +1743,10 @@ if [ -r "$HOST_BT_CONF" ] && [ -f "$GUEST_BT_CONF" ]; then
   fi
 fi
 
-mkdir -p "$GDATA/misc/apexdata/com.android.art/dalvik-cache/arm64"
+mkdir -p "$GDATA/misc/apexdata/com.android.art/dalvik-cache/arm64" \
+         "$GDATA/misc/apexdata/com.android.tethering/netstats" \
+         "$GDATA/misc/apexdata/com.android.permission" \
+         "$GDATA/misc/apexdata/com.android.wifi"
 chown 0:0 "$GDATA/misc/apexdata" 2>/dev/null || true
 chmod 0711 "$GDATA/misc/apexdata" 2>/dev/null || true
 chown 0:1000 "$GDATA/misc/apexdata/com.android.art" "$GDATA/misc/apexdata/com.android.art/dalvik-cache" "$GDATA/misc/apexdata/com.android.art/dalvik-cache/arm64" 2>/dev/null || true
@@ -1719,6 +1754,17 @@ chmod 0771 "$GDATA/misc/apexdata/com.android.art" 2>/dev/null || true
 chmod 0755 "$GDATA/misc/apexdata/com.android.art/dalvik-cache" "$GDATA/misc/apexdata/com.android.art/dalvik-cache/arm64" 2>/dev/null || true
 chcon u:object_r:apex_module_data_file:s0 "$GDATA/misc/apexdata" 2>/dev/null || true
 chcon -R u:object_r:apex_art_data_file:s0 "$GDATA/misc/apexdata/com.android.art" 2>/dev/null || true
+chown -R 1000:1000 "$GDATA/misc/apexdata/com.android.tethering" \
+                   "$GDATA/misc/apexdata/com.android.permission" \
+                   "$GDATA/misc/apexdata/com.android.wifi" 2>/dev/null || true
+chmod 0700 "$GDATA/misc/apexdata/com.android.tethering" \
+           "$GDATA/misc/apexdata/com.android.tethering/netstats" \
+           "$GDATA/misc/apexdata/com.android.permission" \
+           "$GDATA/misc/apexdata/com.android.wifi" 2>/dev/null || true
+chcon -R u:object_r:system_data_file:s0 \
+         "$GDATA/misc/apexdata/com.android.tethering" \
+         "$GDATA/misc/apexdata/com.android.permission" \
+         "$GDATA/misc/apexdata/com.android.wifi" 2>/dev/null || true
 
 chcon u:object_r:zygote_exec:s0 "$GDATA/local/hlbin/zygote_exec" 2>/dev/null || true
 [ -f "$GDATA/local/hlbin/susfs_ctl" ] && chcon u:object_r:system_file:s0 "$GDATA/local/hlbin/susfs_ctl" 2>/dev/null || true

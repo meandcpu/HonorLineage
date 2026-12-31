@@ -150,7 +150,7 @@ def load_aosp_alert_dialog_replacements() -> dict[str, bytes]:
 def sign_apk(raw_apk: pathlib.Path, out_apk: pathlib.Path) -> None:
     java_home = os.environ.get("JAVA_HOME", str(pathlib.Path.home() / ".local/opt/jdk21"))
     sdk_root = os.environ.get("ANDROID_SDK_ROOT") or os.environ.get("ANDROID_HOME") or str(pathlib.Path.home() / ".local/opt/android-sdk")
-    bt_ver = os.environ.get("ANDROID_BUILD_TOOLS_VER", "36.0.0")
+    bt_ver = os.environ.get("ANDROID_BUILD_TOOLS_VER", "37.0.0")
     keystore = os.environ.get("HL_DEBUG_KEYSTORE", str(pathlib.Path.home() / ".android/debug.keystore"))
     bt_dir = pathlib.Path(sdk_root) / "build-tools" / bt_ver
     zipalign = str(bt_dir / "zipalign")
@@ -189,31 +189,126 @@ def sign_apk(raw_apk: pathlib.Path, out_apk: pathlib.Path) -> None:
     print(f"Built {out_apk} ({out_apk.stat().st_size} bytes)")
 
 
+def remap_colliding_priv_attrs(arsc: bytes, max_aosp_id: int = 0x0112012A) -> tuple[bytes, dict[int, int], int]:
+    """Remap Honor 0x0112xxxx private framework attr keys in ResTable_map bags to unused 0x01120fXX slots.
+
+    Prevents MagicOS 11 framework-res-hnext styles from colliding with Android 17 AOSP ^attr-private IDs
+    (e.g. 0x011200e4 scrollCaptureHint receiving @style/PreferenceHeaderList.Magic).
+    Preserves exact byte length and chunk layout of resources.arsc.
+    """
+    buf = bytearray(arsc)
+    ctype, hdr_sz, total_sz = struct.unpack_from("<HHI", buf, 0)
+    if ctype != 0x0002 or total_sz != len(buf):
+        raise ValueError(f"Unexpected resources.arsc header: type={ctype:#x} size={total_sz}/{len(buf)}")
+
+    remap: dict[int, int] = {}
+    replaced_count = 0
+
+    def map_id(ident: int) -> int:
+        nonlocal replaced_count
+        if 0x01120000 <= ident <= max_aosp_id:
+            if ident not in remap:
+                slot = 0x01120F00 + len(remap)
+                if slot > 0x01120FFF:
+                    raise RuntimeError("Exceeded unused 0x01120fXX remap range")
+                remap[ident] = slot
+            replaced_count += 1
+            return remap[ident]
+        return ident
+
+    def walk_type(off: int, end: int) -> None:
+        nonlocal buf
+        _, thdr_sz, _ = struct.unpack_from("<HHI", buf, off)
+        _tid, _flags, _res1, entry_count, entries_start = struct.unpack_from("<BBHII", buf, off + 8)
+        offsets_base = off + thdr_sz
+        data_base = off + entries_start
+        is_sparse = (_flags & 0x01) != 0
+        is_offset16 = (_flags & 0x02) != 0
+        for i in range(entry_count):
+            if is_sparse:
+                _idx, off16 = struct.unpack_from("<HH", buf, offsets_base + i * 4)
+                eoff = off16 * 4
+            elif is_offset16:
+                off16 = struct.unpack_from("<H", buf, offsets_base + i * 2)[0]
+                if off16 == 0xFFFF:
+                    continue
+                eoff = off16 * 4
+            else:
+                eoff = struct.unpack_from("<I", buf, offsets_base + i * 4)[0]
+                if eoff == 0xFFFFFFFF:
+                    continue
+            epos = data_base + eoff
+            if epos + 8 > end:
+                continue
+            esize, eflags = struct.unpack_from("<HH", buf, epos)
+            if (eflags & 0x0001) == 0:  # not FLAG_COMPLEX
+                continue
+            if (eflags & 0x0008) != 0:  # FLAG_COMPACT (never complex)
+                continue
+            if epos + 16 > end:
+                continue
+            _parent, mcount = struct.unpack_from("<II", buf, epos + 8)
+            mpos = epos + esize
+            for _j in range(mcount):
+                if mpos + 12 > end:
+                    break
+                name_id = struct.unpack_from("<I", buf, mpos)[0]
+                new_id = map_id(name_id)
+                if new_id != name_id:
+                    struct.pack_into("<I", buf, mpos, new_id)
+                mpos += 12
+
+    pos = hdr_sz
+    while pos + 8 <= total_sz:
+        ct, chdr, csz = struct.unpack_from("<HHI", buf, pos)
+        if csz == 0:
+            break
+        if ct == 0x0200:  # RES_TABLE_PACKAGE_TYPE
+            ppos = pos + chdr
+            pend = pos + csz
+            while ppos + 8 <= pend:
+                pt, _phdr, psz = struct.unpack_from("<HHI", buf, ppos)
+                if psz == 0:
+                    break
+                if pt == 0x0201:  # RES_TABLE_TYPE_TYPE
+                    walk_type(ppos, ppos + psz)
+                ppos += psz
+        pos += csz
+
+    return bytes(buf), remap, replaced_count
+
+
 def main() -> None:
     with zipfile.ZipFile(HNEXT_SRC, "r") as z:
         fast_out = z.read("res/interpolator/fast_out_slow_in.xml")
+        orig_arsc = z.read("resources.arsc")
     assert len(fast_out) == 400 and "pathInterpolator" in read_axml_strings(fast_out), (
         f"Unexpected fast_out_slow_in.xml size: {len(fast_out)}"
     )
 
+    patched_arsc, arsc_remap, arsc_hits = remap_colliding_priv_attrs(orig_arsc)
+    print(f"framework-res-hnext remapped {len(arsc_remap)} colliding 0x0112xxxx attrs ({arsc_hits} bag entries)")
+
     alert_reps = load_aosp_alert_dialog_replacements()
+    hnext_reps = dict(alert_reps)
+    hnext_reps["resources.arsc"] = patched_arsc
 
     hnext_raw = WORK / "framework_res_hnext_raw.apk"
-    hnext_rep, hnext_alert_rep = rewrite_apk(
+    hnext_rep, hnext_extra_rep = rewrite_apk(
         HNEXT_SRC,
         hnext_raw,
         fast_out,
         skip_res_xml=True,
-        extra_replacements=alert_reps or None,
+        extra_replacements=hnext_reps,
     )
 
     print(f"framework-res-hnext replaced ({len(hnext_rep)}): {hnext_rep}")
-    print(f"framework-res-hnext alert_dialog replaced ({len(hnext_alert_rep)}): {hnext_alert_rep}")
+    print(f"framework-res-hnext extra replaced ({len(hnext_extra_rep)}): {hnext_extra_rep}")
     assert len(hnext_rep) == 21, f"Expected 21 replaced XMLs in framework-res-hnext, got {len(hnext_rep)}"
-    if alert_reps:
-        assert len(hnext_alert_rep) == 8, (
-            f"Expected 8 replaced alert_dialog XMLs in framework-res-hnext, got {len(hnext_alert_rep)}"
-        )
+    expected_extra = 9 if alert_reps else 1
+    assert len(hnext_extra_rep) == expected_extra, (
+        f"Expected {expected_extra} replaced extra entries in framework-res-hnext, got {len(hnext_extra_rep)}"
+    )
 
     sign_apk(hnext_raw, OUT_HNEXT_APK)
 

@@ -46,7 +46,7 @@ def env_defaults() -> tuple[str, str, str, str, str]:
         or os.environ.get("ANDROID_HOME")
         or str(pathlib.Path.home() / ".local/opt/android-sdk")
     )
-    bt_ver = os.environ.get("ANDROID_BUILD_TOOLS_VER", "36.0.0")
+    bt_ver = os.environ.get("ANDROID_BUILD_TOOLS_VER", "37.0.0")
     apktool_jar = os.environ.get("APKTOOL_JAR", str(BASE / "tools/patch/apktool.jar"))
     keystore = os.environ.get("HL_DEBUG_KEYSTORE", str(pathlib.Path.home() / ".android/debug.keystore"))
     return java_home, sdk_root, bt_ver, apktool_jar, keystore
