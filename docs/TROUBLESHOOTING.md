@@ -202,7 +202,7 @@ This document records the real symptoms, root causes, and permanent fixes discov
 - **Fix:** `inner.sh` explicitly exports the full sterile `/init.environ.rc` environment after `pivot_root` and fails fast if `hlinstld` does not register within 5 s. `hl` starts `switch.sh`/`return.sh` via `env -i` with the exact same environment.
 
 ## 34. Flashlight Brightness Slider Note (`flashlight_strength`)
-- Honor 400 HAL supports 12 levels (`android.flash.info.strengthMaximumLevel=12`), but LineageOS 23.2 GSI compiles `com.android.systemui.flashlight_strength=false` (stripped by R8). Other GSIs compiled with it enabled work out of the box.
+- Honor 400 HAL supports 12 levels (`android.flash.info.strengthMaximumLevel=12`), but LineageOS 23.2 GSI compiles `com.android.systemui.flashlight_strength=false` (stripped by R8). Other GSIs compiled with it enabled work out of the box. On the current LineageOS 24.0 (Android 17) GSI, the built-in 12-level flashlight strength slider works out of the box.
 
 ## 35. Hardware Double-Tap to Wake (DT2W) & Black-DOZE Screen-Off Optical UDFPS
 - **Goal:** AOD off, single-tap off, double-tap wake on, single-press screen-off optical UDFPS directly unlocking `DOZING → GONE` with near-zero idle drain.

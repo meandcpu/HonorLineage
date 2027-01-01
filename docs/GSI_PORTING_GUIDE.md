@@ -30,7 +30,7 @@ This guide summarizes what can be reused directly versus what must be regenerate
 3. **`installd_patched`, `vold_patched`, `service.incremental_patched.so`, `libstagefright_patched.so`, `libsensorservice_patched.so`, `cameraserver_patched`:** Re-extracted and patched from the new GSI automatically by `./build.sh`.
 4. **RRO overlay resource names (`overlay_systemui/`):** Verify `pixel_pitch=55.28` (`dimen`), `rounded_corner_content_padding=20dp` (`dimen`), and `config_screenRecorderMaxFramerate=60` (`integer`) match custom ROM resource names if targeting crDroid or similar forks.
 5. **`ro.build.version.sdk_full` & `host_build_fp`:** Confirm the new GSI's `system/build.prop` value (e.g., `37.0`) matches what `runtime/switch.sh` sets. After any Host OS upgrade, `switch.sh` compares `host_build_fp` (`ro.build.fingerprint`) and automatically clears stale `host_backup/orig_*` and `snap/` files.
-6. **Flashlight strength slider:** Honor 400 Camera2 HAL supports 12 levels (`android.flash.info.strengthMaximumLevel=12`). If the new GSI compiles `com.android.systemui.flashlight_strength=true`, it works with no extra patch.
+6. **Flashlight strength slider:** Honor 400 Camera2 HAL supports 12 levels (`android.flash.info.strengthMaximumLevel=12`). If the new GSI compiles `com.android.systemui.flashlight_strength=true`, it works with no extra patch (works out of the box on the current LineageOS 24.0 GSI).
 
 ---
 
