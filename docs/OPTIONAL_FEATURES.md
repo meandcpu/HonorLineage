@@ -46,7 +46,7 @@ Choose one of three modes:
   - Patches `cameraserver` (`scripts/patch_cameraserver.py`), `framework.jar`, and `libcamera_client.so` for `ICameraService` Binder alignment.
   - Builds `honor_cam_shim.jar` and `framework_magic_patched.jar` (`scripts/build_cam_shim.py`).
   - Replaces Honor-only custom interpolators and incompatible `alert_dialog*_magic.xml` layouts in `framework-res-hnext.apk` and `HnCamera2.apk`, and remaps colliding MagicOS 11 `0x0112xxxx` private framework attributes in `resources.arsc` to unused `0x01120fXX` slots (`scripts/patch_hncamera_res.py`).
-  - Patches `HnCamera2` thumbnail preview fallback from `ACTION_VIEW` to `android.provider.action.REVIEW` (`scripts/patch_hncamera_gallery.py`) so LineageOS `Glimpse` opens the full swipeable Camera album.
+  - Patches `HnCamera2` thumbnail preview fallback from `ACTION_VIEW` to `android.provider.action.REVIEW`, bypasses the MagicOS 11 `"gallery is uninstalled"` check in `classes2.dex`, and disables the MagicOS-only shared-element gallery animation (`HnRenderNodeAnimator` `onPause` crash fix) (`scripts/patch_hncamera_gallery.py`) so LineageOS `Glimpse` opens the full swipeable Camera album.
 - **Disable if:** LineageOS's built-in `Aperture` camera is enough for you (`HL_ENABLE_HNCAMERA=0`).
 
 ---

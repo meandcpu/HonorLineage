@@ -5,11 +5,18 @@
    from ACTION_VIEW + setDataAndType(uri, "image/*") to
    android.provider.action.REVIEW + setData(uri), so LineageOS Glimpse opens the full
    swipeable Camera album (both photos and videos) starting at the tapped thumbnail.
-3. Zipalign and sign with ~/.android/debug.keystore -> out/HnCamera2_patched.apk.
+3. Bypass the AppUtil.getGalleryName() == null ("gallery is uninstalled ") guard in
+   classes2.dex (currently P8/M.smali) so thumbnail taps proceed to Util.transToGallery()
+   without tripping the work-profile gallery toast on LineageOS (where only Glimpse exists).
+4. Disable CameraUtil.isSupportShareElementGalleryAnim() (return false) so MagicOS-only
+   HnRenderNodeAnimator shared-element animation does not crash HnCamera2.onPause() with
+   NullPointerException in AnimatorSet.playTogether() when opening Glimpse.
+5. Zipalign and sign with ~/.android/debug.keystore -> out/HnCamera2_patched.apk.
 """
 
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -37,6 +44,33 @@ NEW_FALLBACK = """    const-string p3, "android.provider.action.REVIEW"
     invoke-virtual {p1, p3}, Landroid/content/Intent;->setAction(Ljava/lang/String;)Landroid/content/Intent;
 
     invoke-virtual {p1, p2}, Landroid/content/Intent;->setData(Landroid/net/Uri;)Landroid/content/Intent;"""
+
+OLD_GALLERY_GUARD = """    invoke-static {}, Lcom/hihonor/camera2/utils/AppUtil;->getGalleryName()Ljava/lang/String;
+
+    move-result-object v3
+
+    const/16 v4, 0xbb8
+
+    if-nez v3, :cond_1"""
+
+NEW_GALLERY_GUARD = """    invoke-static {}, Lcom/hihonor/camera2/utils/AppUtil;->getGalleryName()Ljava/lang/String;
+
+    move-result-object v3
+
+    const/16 v4, 0xbb8
+
+    goto :cond_1"""
+
+SHARE_ANIM_METHOD_RE = re.compile(
+    r"(?ms)^\.method public static isSupportShareElementGalleryAnim\(\)Z\n.*?^\.end method"
+)
+NEW_SHARE_ANIM_METHOD = """.method public static isSupportShareElementGalleryAnim()Z
+    .locals 1
+
+    const/4 v0, 0x0
+
+    return v0
+.end method"""
 
 
 def env_defaults() -> tuple[str, str, str, str, str]:
@@ -79,6 +113,38 @@ def patch_classes2(src_apk: pathlib.Path, java_bin: str, apktool_jar: str) -> by
         text = text.replace(OLD_FALLBACK, NEW_FALLBACK, 1)
         util_smali.write_text(text, encoding="utf-8")
         print("Patched Util.transToGallery :catch_0 -> android.provider.action.REVIEW + setData(uri)")
+
+        guard_matches = []
+        for sf in (dec_dir / "smali").rglob("*.smali"):
+            st = sf.read_text(encoding="utf-8")
+            if (
+                '"gallery is uninstalled "' in st
+                and "Lcom/hihonor/camera2/utils/AppUtil;->getGalleryName()Ljava/lang/String;" in st
+            ):
+                guard_matches.append((sf, st))
+        if len(guard_matches) != 1:
+            raise RuntimeError(
+                f"Expected 1 smali file with gallery uninstalled guard in classes2.dex, found {len(guard_matches)}: "
+                f"{[str(p.relative_to(dec_dir)) for p, _ in guard_matches]}"
+            )
+        guard_smali, guard_text = guard_matches[0]
+        gcount = guard_text.count(OLD_GALLERY_GUARD)
+        if gcount != 1:
+            raise RuntimeError(
+                f"Expected 1 occurrence of gallery guard in {guard_smali.relative_to(dec_dir)}, found {gcount}"
+            )
+        guard_smali.write_text(guard_text.replace(OLD_GALLERY_GUARD, NEW_GALLERY_GUARD, 1), encoding="utf-8")
+        print(f"Patched {guard_smali.relative_to(dec_dir)} gallery is uninstalled guard -> goto :cond_1")
+
+        cam_util_smali = dec_dir / "smali" / "com/hihonor/camera2/utils/CameraUtil.smali"
+        cu_text = cam_util_smali.read_text(encoding="utf-8")
+        cu_matches = SHARE_ANIM_METHOD_RE.findall(cu_text)
+        if len(cu_matches) != 1:
+            raise RuntimeError(
+                f"Expected 1 isSupportShareElementGalleryAnim()Z in CameraUtil.smali, found {len(cu_matches)}"
+            )
+        cam_util_smali.write_text(SHARE_ANIM_METHOD_RE.sub(NEW_SHARE_ANIM_METHOD, cu_text, count=1), encoding="utf-8")
+        print("Patched CameraUtil.isSupportShareElementGalleryAnim() -> false")
 
         subprocess.run(
             [java_bin, "-jar", apktool_jar, "b", "-f", "-o", str(rebuilt_apk), str(dec_dir)],

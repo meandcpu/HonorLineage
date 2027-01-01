@@ -844,7 +844,7 @@ XML
                  /system/lib64/libhitrace_jni.so /system/lib64/libhitrace.so \
                  /system/lib64/libhwlog_jni.so /system/lib64/libhwlog.so \
                  /system/lib64/libhiview_jni.so /system/lib64/libhiview.so \
-                 /system/lib64/libimonitor_jni.so /system/lib64/libiAwareSdk_jni.so \
+                 /system/lib64/libimonitor_jni.so /system/lib64/libiAwareSdk_jni.so /system/lib64/libiAwareSdkCore.so \
                  /system/lib64/libiawareperf_jni.so /system/lib64/libiawareqossched.so \
                  /system/lib64/libhwgallerycache_jni.so /system/lib64/libcolorpicker.so \
                  /system/lib64/libiimagekit_jni.so \
@@ -854,8 +854,12 @@ XML
                  /system_ext/lib64/vendor.honor.hardware.camera.cfgsvr@1.3.so /system/lib64/vendor.honor.hardware.camera.cfgsvr@1.3.so \
                  /system_ext/lib64/vendor.honor.hardware.camera.cfgsvr@1.4.so /system/lib64/vendor.honor.hardware.camera.cfgsvr@1.4.so \
                  /system_ext/lib64/vendor.honor.hardware.camera.cfgsvr@1.5.so /system/lib64/vendor.honor.hardware.camera.cfgsvr@1.5.so \
+                 /system_ext/lib64/vendor.honor.hardware.camera.cfgsvr@1.6.so /system/lib64/vendor.honor.hardware.camera.cfgsvr@1.6.so \
+                 /system_ext/lib64/vendor.honor.hardware.camera.cfgsvr@1.7.so /system/lib64/vendor.honor.hardware.camera.cfgsvr@1.7.so \
                  /system/lib64/vendor.honor.hardware.camera.cfgsvr-V3-ndk.so \
                  /system_ext/lib64/vendor.honor.hardware.camera.cfgsvr-V11-ndk.so /system/lib64/vendor.honor.hardware.camera.cfgsvr-V11-ndk.so \
+                 /system_ext/lib64/vendor.honor.hardware.camera.cfgsvr-V12-ndk.so /system/lib64/vendor.honor.hardware.camera.cfgsvr-V12-ndk.so \
+                 /system_ext/lib64/vendor.honor.hardware.camera.cfgsvr-V14-ndk.so /system/lib64/vendor.honor.hardware.camera.cfgsvr-V14-ndk.so \
                  /system/lib64/vendor.honor.hardware.iawareperf@1.0.so /system/lib64/vendor.honor.hardware.iawareperf-V1-ndk.so; do
         [ -f "$lib" ] && [ ! -f "$OV_SRC/lib64/$(basename "$lib")" ] && cp -f "$lib" "$OV_SRC/lib64/$(basename "$lib")"
       done
