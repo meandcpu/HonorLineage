@@ -38,6 +38,7 @@ _ov_ims="${HL_ENABLE_IMS-__UNSET__}"
 _ov_cam="${HL_ENABLE_HNCAMERA-__UNSET__}"
 _ov_nfc="${HL_ENABLE_NFC-__UNSET__}"
 _ov_susfs="${HL_ENABLE_SUSFS-__UNSET__}"
+_ov_selinux="${HL_SELINUX_ENFORCING-__UNSET__}"
 if [ -f "$STAGE/config.env" ]; then
   # shellcheck disable=SC1090
   . "$STAGE/config.env"
@@ -47,7 +48,8 @@ fi
 [ "$_ov_cam" != "__UNSET__" ] && HL_ENABLE_HNCAMERA="$_ov_cam"
 [ "$_ov_nfc" != "__UNSET__" ] && HL_ENABLE_NFC="$_ov_nfc"
 [ "$_ov_susfs" != "__UNSET__" ] && HL_ENABLE_SUSFS="$_ov_susfs"
-unset _ov_gms _ov_ims _ov_cam _ov_nfc _ov_susfs
+[ "$_ov_selinux" != "__UNSET__" ] && HL_SELINUX_ENFORCING="$_ov_selinux"
+unset _ov_gms _ov_ims _ov_cam _ov_nfc _ov_susfs _ov_selinux
 
 escape_cgroup() {
   echo $$ > /sys/fs/cgroup/cgroup.procs 2>/dev/null || echo $$ > /dev/cpuset/cgroup.procs 2>/dev/null || true
@@ -115,7 +117,7 @@ cmd_up() {
       EXTERNAL_STORAGE=/sdcard \
       ASEC_MOUNTPOINT=/mnt/asec \
       '"$_dd_env"' \
-      HL_GMS_MODE="'"${HL_GMS_MODE:-none}"'" HL_ENABLE_IMS="'"${HL_ENABLE_IMS:-1}"'" HL_ENABLE_HNCAMERA="'"${HL_ENABLE_HNCAMERA:-1}"'" HL_ENABLE_NFC="'"${HL_ENABLE_NFC:-1}"'" HL_ENABLE_SUSFS="'"${HL_ENABLE_SUSFS:-1}"'" \
+      HL_GMS_MODE="'"${HL_GMS_MODE:-none}"'" HL_ENABLE_IMS="'"${HL_ENABLE_IMS:-1}"'" HL_ENABLE_HNCAMERA="'"${HL_ENABLE_HNCAMERA:-1}"'" HL_ENABLE_NFC="'"${HL_ENABLE_NFC:-1}"'" HL_ENABLE_SUSFS="'"${HL_ENABLE_SUSFS:-1}"'" HL_SELINUX_ENFORCING="'"${HL_SELINUX_ENFORCING:-1}"'" \
       /system/bin/sh "'"$RT"'/switch.sh" >"'"$STAGE"'/hl_switch.log" 2>&1
   ' </dev/null >/dev/null 2>&1 &
   echo "hl: switching to $(get_guest_os_name) in background (~25-35s). Log: $STAGE/hl_switch.log"
@@ -277,7 +279,7 @@ cmd_reload() {
       EXTERNAL_STORAGE=/sdcard \
       ASEC_MOUNTPOINT=/mnt/asec \
       '"$_dd_env"' \
-      HL_FROM_RELOAD=1 HL_GMS_MODE="'"${HL_GMS_MODE:-none}"'" HL_ENABLE_IMS="'"${HL_ENABLE_IMS:-1}"'" HL_ENABLE_HNCAMERA="'"${HL_ENABLE_HNCAMERA:-1}"'" HL_ENABLE_NFC="'"${HL_ENABLE_NFC:-1}"'" HL_ENABLE_SUSFS="'"${HL_ENABLE_SUSFS:-1}"'" \
+      HL_FROM_RELOAD=1 HL_GMS_MODE="'"${HL_GMS_MODE:-none}"'" HL_ENABLE_IMS="'"${HL_ENABLE_IMS:-1}"'" HL_ENABLE_HNCAMERA="'"${HL_ENABLE_HNCAMERA:-1}"'" HL_ENABLE_NFC="'"${HL_ENABLE_NFC:-1}"'" HL_ENABLE_SUSFS="'"${HL_ENABLE_SUSFS:-1}"'" HL_SELINUX_ENFORCING="'"${HL_SELINUX_ENFORCING:-1}"'" \
       /system/bin/sh "'"$RT"'/switch.sh" >"'"$STAGE"'/hl_switch.log" 2>&1
   ' </dev/null >/dev/null 2>&1 &
   echo "hl: direct Guest-to-Guest reload started (keeps MagicOS down & SUSFS loaded, ~60-75s). Logs: $STAGE/hl_return.log & $STAGE/hl_switch.log"

@@ -1425,7 +1425,7 @@ cp -f "$OUT/host_installd_honor.txt" "$GDATA/system/oneos_installd_codes"
 chmod 644 "$GDATA/system/oneos_installd_codes"
 chown 1000:1000 "$GDATA/system/oneos_installd_codes" 2>/dev/null || true
 
-# Stage per-package app storage helper & background sweeper (guest has no installd creating dirs)
+# Stage per-package ART profile, external storage & DCL helper (isolated guest hlinstld handles /data/user{,_de}/0/<pkg> creation & SELinux labeling)
 cat > "$GDATA/local/tmp/ensure_app_storage.sh" <<'ENSUREAPP'
 #!/system/bin/sh
 SRC="/data/system/packages.list"
@@ -1465,31 +1465,13 @@ created=0
 realigned=0
 while read -r pkg auid rest; do
   case "$auid" in ''|*[!0-9]*) continue ;; esac
-  for spec in "/data/user/0/$pkg:0771" "/data/user_de/0/$pkg:0700"; do
-    p=${spec%:*}; mode=${spec##*:}
-    if [ -d "$p" ]; then
-      cur=$(stat -c %u "$p" 2>/dev/null)
-      if [ -n "$cur" ] && [ "$cur" != "$auid" ]; then
-        chown -R "$auid:$auid" "$p" 2>/dev/null && realigned=$((realigned + 1))
-        chmod -R go-w "$p" 2>/dev/null || true
-        chcon u:object_r:app_data_file:s0 "$p" 2>/dev/null || true
-      fi
-    else
-      if mkdir -p "$p" 2>/dev/null; then
-        chown "$auid:$auid" "$p" 2>/dev/null || true
-        chmod "$mode" "$p" 2>/dev/null || true
-        chcon u:object_r:app_data_file:s0 "$p" 2>/dev/null || true
-        created=$((created + 1))
-      fi
-    fi
-  done
   for p in "/data/misc/profiles/cur/0/$pkg" "/data/misc/profiles/ref/0/$pkg"; do
     if [ ! -d "$p" ]; then
-      mkdir -p "$p" 2>/dev/null && chown "$auid:$auid" "$p" 2>/dev/null && chmod 0771 "$p" 2>/dev/null && chcon u:object_r:user_profile_data_file:s0 "$p" 2>/dev/null || true
+      mkdir -p "$p" 2>/dev/null && chown "$auid:$auid" "$p" 2>/dev/null && chmod 0771 "$p" 2>/dev/null && chcon u:object_r:user_profile_data_file:s0 "$p" 2>/dev/null && created=$((created + 1)) || true
     else
       cur=$(stat -c %u "$p" 2>/dev/null)
       if [ -n "$cur" ] && [ "$cur" != "$auid" ]; then
-        chown "$auid:$auid" "$p" 2>/dev/null || true
+        chown "$auid:$auid" "$p" 2>/dev/null && realigned=$((realigned + 1)) || true
         chmod 0771 "$p" 2>/dev/null || true
         chcon u:object_r:user_profile_data_file:s0 "$p" 2>/dev/null || true
       fi
@@ -1497,22 +1479,24 @@ while read -r pkg auid rest; do
   done
   prof="/data/misc/profiles/cur/0/$pkg/primary.prof"
   if [ ! -f "$prof" ]; then
-    : > "$prof" 2>/dev/null && chown "$auid:$auid" "$prof" 2>/dev/null && chmod 0600 "$prof" 2>/dev/null && chcon u:object_r:user_profile_data_file:s0 "$prof" 2>/dev/null || true
+    : > "$prof" 2>/dev/null && chown "$auid:$auid" "$prof" 2>/dev/null && chmod 0600 "$prof" 2>/dev/null && chcon u:object_r:user_profile_data_file:s0 "$prof" 2>/dev/null && created=$((created + 1)) || true
   else
     cur=$(stat -c %u "$prof" 2>/dev/null)
     if [ -n "$cur" ] && [ "$cur" != "$auid" ]; then
-      chown "$auid:$auid" "$prof" 2>/dev/null && chmod 0600 "$prof" 2>/dev/null && chcon u:object_r:user_profile_data_file:s0 "$prof" 2>/dev/null || true
+      chown "$auid:$auid" "$prof" 2>/dev/null && realigned=$((realigned + 1)) || true
+      chmod 0600 "$prof" 2>/dev/null || true
+      chcon u:object_r:user_profile_data_file:s0 "$prof" 2>/dev/null || true
     fi
   fi
   for kind in data media obb; do
     p="/data/media/0/Android/$kind/$pkg"
     if [ ! -d "$p" ]; then
-      mkdir -p "$p" 2>/dev/null && chown "$auid:1078" "$p" 2>/dev/null || true
+      mkdir -p "$p" 2>/dev/null && chown "$auid:1078" "$p" 2>/dev/null && created=$((created + 1)) || true
     fi
   done
 done < "$LIST_FILE"
 mv -f "$TMP_CUR" "$PREV" 2>/dev/null || true
-if [ "$created" -gt 0 ] || [ "$realigned" -gt 0 ]; then
+if [ -s "$LIST_FILE" ] || [ "$created" -gt 0 ] || [ "$realigned" -gt 0 ]; then
   for root in /data/user/0 /data/user_de/0; do
     [ -d "$root" ] || continue
     find "$root" -type f \( -name '*.apk' -o -name '*.jar' -o -name '*.dex' \) ! -path '*/cache/main.jar' -perm -0200 -exec chmod a-w {} + 2>/dev/null || true
@@ -1614,35 +1598,16 @@ if [ -f /data/misc/adb/adb_keys ]; then
 fi
 
 if [ ! -f "$GDATA/system/packages.xml" ]; then
-  for pkg in com.android.providers.settings \
-             com.android.providers.telephony \
-             com.android.phone \
-             com.android.systemui \
-             com.android.settings \
-             com.android.launcher3 \
-             com.android.inputmethod.latin \
-             com.android.providers.media \
-             com.android.providers.contacts \
-             com.android.providers.downloads \
-             com.google.android.cellbroadcastreceiver \
-             com.android.cellbroadcastreceiver \
-             com.google.android.networkstack \
-             com.google.android.captiveportallogin \
-             org.lineageos.setupwizard \
-             org.lineageos.lineagesettings \
-             org.lineageos.trebuchet; do
-    mkdir -p "$GDATA/user/0/$pkg/databases" "$GDATA/user/0/$pkg/shared_prefs" "$GDATA/user/0/$pkg/files" \
-             "$GDATA/user_de/0/$pkg/databases" "$GDATA/user_de/0/$pkg/shared_prefs" "$GDATA/user_de/0/$pkg/files"
-  done
-
-  chmod -R 777 "$GDATA/user" "$GDATA/user_de" "$GDATA/misc" "$GDATA/misc_de" "$GDATA/misc_ce" \
-               "$GDATA/system" "$GDATA/system_de" "$GDATA/system_ce" "$GDATA/anr" "$GDATA/data" 2>/dev/null || true
+  # Isolated guest hlinstld creates and labels /data/user{,_de}/0/<pkg> on first boot;
+  # initialize only system dirs here and keep userdir roots traversable (system_userdir_file).
+  chmod -R 777 "$GDATA/misc" "$GDATA/misc_de" "$GDATA/misc_ce" \
+               "$GDATA/system" "$GDATA/system_de" "$GDATA/system_ce" "$GDATA/anr" 2>/dev/null || true
   chown -R 1000:1000 "$GDATA/resource-cache" "$GDATA/system" "$GDATA/system_de" "$GDATA/system_ce" \
-                     "$GDATA/user" "$GDATA/user_de" "$GDATA/misc" "$GDATA/misc_de" "$GDATA/misc_ce" 2>/dev/null || true
+                     "$GDATA/misc" "$GDATA/misc_de" "$GDATA/misc_ce" 2>/dev/null || true
   chcon -R u:object_r:system_data_file:s0 "$GDATA/resource-cache" "$GDATA/system" "$GDATA/system_de" \
-        "$GDATA/system_ce" "$GDATA/user" "$GDATA/user_de" "$GDATA/misc" "$GDATA/misc_de" \
-        "$GDATA/misc_ce" "$GDATA/anr" "$GDATA/data" 2>/dev/null || true
-  chcon -R u:object_r:app_data_file:s0 "$GDATA/user/0"/* "$GDATA/user_de/0"/* 2>/dev/null || true
+        "$GDATA/system_ce" "$GDATA/misc" "$GDATA/misc_de" "$GDATA/misc_ce" "$GDATA/anr" 2>/dev/null || true
+  chown 1000:1000 "$GDATA/user" "$GDATA/user/0" "$GDATA/user_de" "$GDATA/user_de/0" "$GDATA/data" 2>/dev/null || true
+  chmod 0771 "$GDATA/user" "$GDATA/user/0" "$GDATA/user_de" "$GDATA/user_de/0" "$GDATA/data" 2>/dev/null || true
 fi
 # Re-assert strict ownership/modes on NFC, installd, and adb_keys after clean-data initialization
 chown 0:0 "$GDATA/misc/installd" 2>/dev/null || true
@@ -1662,6 +1627,7 @@ chown 1000:1000 "$GDATA" "$GDATA/app" "$GDATA/app-private" "$GDATA/app-staging" 
 chmod 0771 "$GDATA" "$GDATA/app" "$GDATA/app-private" "$GDATA/vendor_de/0" 2>/dev/null || true
 chmod 0751 "$GDATA/app-staging" 2>/dev/null || true
 chmod 0700 "$GDATA/vendor_de/0/fpdata" 2>/dev/null || true
+chcon u:object_r:system_data_root_file:s0 "$GDATA" 2>/dev/null || true
 chcon u:object_r:apk_data_file:s0 "$GDATA/app" "$GDATA/app-private" "$GDATA/app-staging" 2>/dev/null || true
 # Isolated throwaway uid 90 fingerprint DB dir (Host User 0 /data/vendor_de/0/fpdata untouched)
 mkdir -p /data/vendor_de/90/fpdata
@@ -1786,11 +1752,16 @@ chcon -R u:object_r:adb_keys_file:s0 "$GDATA/misc/adb" 2>/dev/null || true
 chcon -R u:object_r:bluetooth_data_file:s0 "$GDATA/misc/bluedroid" "$GDATA/misc/bluetooth" 2>/dev/null || true
 chcon -R u:object_r:misc_user_data_file:s0 "$GDATA/misc/user" 2>/dev/null || true
 [ -d "$GDATA/misc/wifi" ] && chcon -R u:object_r:wifi_data_file:s0 "$GDATA/misc/wifi" 2>/dev/null || true
-chcon u:object_r:system_userdir_file:s0 "$GDATA/misc_ce" "$GDATA/misc_de" "$GDATA/system_ce" "$GDATA/system_de" "$GDATA/user" "$GDATA/user_de" 2>/dev/null || true
+chcon u:object_r:system_userdir_file:s0 \
+  "$GDATA/misc_ce" "$GDATA/misc_de" "$GDATA/system_ce" "$GDATA/system_de" \
+  "$GDATA/user" "$GDATA/user/0" "$GDATA/user_de" "$GDATA/user_de/0" "$GDATA/data" 2>/dev/null || true
 chcon u:object_r:apex_module_data_file:s0 "$GDATA/misc_ce/0/apexdata" "$GDATA/misc_de/0/apexdata" 2>/dev/null || true
 chcon -R u:object_r:apex_system_server_data_file:s0 "$GDATA/misc_ce/0/apexdata/com.android.wifi" "$GDATA/misc_de/0/apexdata/com.android.wifi" 2>/dev/null || true
 chcon -R u:object_r:nfc_data_file:s0 "$GDATA/nfc" 2>/dev/null || true
-for p in com.google.android.networkstack com.google.android.networkstack.tethering com.google.android.cellbroadcastservice; do
+for p in com.android.phone com.android.providers.telephony org.codeaurora.ims \
+         com.android.cellbroadcastreceiver com.google.android.cellbroadcastreceiver \
+         com.google.android.networkstack com.google.android.networkstack.tethering \
+         com.google.android.cellbroadcastservice; do
   [ -d "$GDATA/user/0/$p" ] && chcon -R u:object_r:radio_data_file:s0 "$GDATA/user/0/$p" 2>/dev/null || true
   [ -d "$GDATA/user_de/0/$p" ] && chcon -R u:object_r:radio_data_file:s0 "$GDATA/user_de/0/$p" 2>/dev/null || true
 done
